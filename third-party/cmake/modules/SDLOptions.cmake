@@ -56,6 +56,9 @@ if(OG_CONSOLE_BUILD)
     set(SDL_TRAY OFF CACHE BOOL "" FORCE)
     set(SDL_GPU OFF CACHE BOOL "" FORCE)
     set(SDL_RPATH OFF CACHE BOOL "" FORCE)
+    # A .note.dlopen section lands at address 0 ahead of .text and shifts the eboot's code
+    # (the PS4 build crashed before its first log line).
+    set(SDL_DLOPEN_NOTES OFF CACHE BOOL "" FORCE)
     if(PS4)
         set(SDL_OFFSCREEN OFF CACHE BOOL "" FORCE)
         set(SDL_OPENGLES OFF CACHE BOOL "" FORCE)
