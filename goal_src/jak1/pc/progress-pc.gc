@@ -336,6 +336,147 @@
        ;(new 'static 'game-option :option-type (game-option-type on-off) :name (text-id music-fadein) :scale #t)
        (new 'static 'game-option :option-type (game-option-type button) :name (text-id back) :scale #t)))
 
+;; The PS4 (pc-get-os returns 'ps4): the menus without PC settings. No graphics menu (the screen
+;; is fixed), no keyboard, mouse or controller setup; the game options lead to the camera options
+;; (inverted controls) instead of the input options. init-game-options picks these.
+(define *main-options-console*
+  (new 'static
+       'boxed-array
+       :type
+       game-option
+       (new 'static
+            'game-option
+            :option-type (game-option-type menu)
+            :name (text-id game-options)
+            :scale #t
+            :param3 (game-option-menu game-settings))
+       (new 'static
+            'game-option
+            :option-type (game-option-type menu)
+            :name (text-id sound-options)
+            :scale #t
+            :param3 (game-option-menu sound-settings))
+       (new 'static
+            'game-option
+            :option-type (game-option-type menu)
+            :name (text-id load-game)
+            :scale #t
+            :param3 (game-option-menu load-game))
+       (new 'static
+            'game-option
+            :option-type (game-option-type menu)
+            :name (text-id save-game)
+            :scale #t
+            :param3 (game-option-menu save-game))
+       (new 'static
+            'game-option
+            :option-type (game-option-type menu)
+            :name (text-id disable-auto-save)
+            :scale #t
+            :param3 (game-option-menu memcard-disable-auto-save))
+       (new 'static
+            'game-option
+            :option-type (game-option-type menu)
+            :name (text-id quit-game)
+            :scale #t
+            :param3 (game-option-menu quit))
+       (new 'static 'game-option :option-type (game-option-type button) :name (text-id back) :scale #t)))
+
+(define *main-options-console-secrets*
+  (new 'static
+       'boxed-array
+       :type
+       game-option
+       (new 'static
+            'game-option
+            :option-type (game-option-type menu)
+            :name (text-id game-options)
+            :scale #t
+            :param3 (game-option-menu game-settings))
+       (new 'static
+            'game-option
+            :option-type (game-option-type menu)
+            :name (text-id sound-options)
+            :scale #t
+            :param3 (game-option-menu sound-settings))
+       (new 'static
+            'game-option
+            :option-type (game-option-type menu)
+            :name (text-id load-game)
+            :scale #t
+            :param3 (game-option-menu load-game))
+       (new 'static
+            'game-option
+            :option-type (game-option-type menu)
+            :name (text-id save-game)
+            :scale #t
+            :param3 (game-option-menu save-game))
+       (new 'static
+            'game-option
+            :option-type (game-option-type menu)
+            :name (text-id disable-auto-save)
+            :scale #t
+            :param3 (game-option-menu memcard-disable-auto-save))
+       (new 'static
+            'game-option
+            :option-type (game-option-type menu)
+            :name (text-id secrets)
+            :scale #t
+            :param3 (game-option-menu secrets))
+       (new 'static
+            'game-option
+            :option-type (game-option-type menu)
+            :name (text-id quit-game)
+            :scale #t
+            :param3 (game-option-menu quit))
+       (new 'static 'game-option :option-type (game-option-type button) :name (text-id back) :scale #t)))
+
+(define *game-options-console*
+  (new 'static
+       'boxed-array
+       :type
+       game-option
+       (new 'static
+            'game-option
+            :option-type (game-option-type menu)
+            :name (text-id camera-options)
+            :scale #t
+            :param3 (game-option-menu camera-options))
+       (new 'static
+            'game-option
+            :option-type (game-option-type on-off)
+            :name (text-id play-hints)
+            :scale #t
+            :on-confirm
+            (lambda ()
+              (set! (-> *setting-control* default play-hints) (-> *pc-settings* memcard-play-hints?))))
+       (new 'static 'game-option :option-type (game-option-type on-off) :name (text-id subtitles) :scale #t)
+       (new 'static 'game-option :option-type (game-option-type on-off) :name (text-id hinttitles) :scale #t)
+       (new 'static 'game-option :option-type (game-option-type language) :name (text-id language) :scale #t)
+       (new 'static 'game-option :option-type (game-option-type language-subtitles) :name (text-id subtitles-language) :scale #t)
+       (new 'static 'game-option :option-type (game-option-type language-text) :name (text-id text-language) :scale #t)
+       (new 'static 'game-option :option-type (game-option-type speaker) :name (text-id subtitles-speaker) :scale #t)
+       (new 'static 'game-option :option-type (game-option-type button) :name (text-id back) :scale #t)))
+
+(define *options-console*
+  (new 'static
+       'boxed-array
+       :type
+       game-option
+       (new 'static
+            'game-option
+            :option-type (game-option-type menu)
+            :name (text-id game-options)
+            :scale #t
+            :param3 (game-option-menu game-settings))
+       (new 'static
+            'game-option
+            :option-type (game-option-type menu)
+            :name (text-id sound-options)
+            :scale #t
+            :param3 (game-option-menu sound-settings))
+       (new 'static 'game-option :option-type (game-option-type button) :name (text-id back) :scale #t)))
+
 (define *camera-options*
   (new 'static
        'boxed-array
@@ -2054,6 +2195,12 @@
         (if (or *cheat-mode* (nonzero? (-> *pc-settings* cheats-known))) *main-options-secrets* *main-options-pc*))
   (set! (-> *options-remap* (progress-screen game-settings)) *game-options-pc*)
   (set! (-> *options-remap* (progress-screen graphic-settings)) *graphic-options-pc*)
+  (when (= (pc-get-os) 'ps4)
+    (set! (-> *options-remap* (progress-screen settings))
+          (if (or *cheat-mode* (nonzero? (-> *pc-settings* cheats-known)))
+              *main-options-console-secrets*
+              *main-options-console*))
+    (set! (-> *options-remap* (progress-screen game-settings)) *game-options-console*))
   (let ((max-refresh-rate (pc-get-active-display-refresh-rate)))
     (cond
       ((> max-refresh-rate 100) (set! *carousell-frame-rate* *carousell-frame-rate-150fps*))
@@ -2077,6 +2224,8 @@
   (set! (-> *options-remap* (progress-screen memcard-no-data)) *yes-no-options*)
   (set! (-> *options-remap* (progress-screen title)) *title-pc*)
   (set! (-> *options-remap* (progress-screen settings-title)) *options*)
+  (when (= (pc-get-os) 'ps4)
+    (set! (-> *options-remap* (progress-screen settings-title)) *options-console*))
   (set! (-> *options-remap* (progress-screen auto-save)) *ok-options*)
   (set! (-> *options-remap* (progress-screen pal-change-to-60hz)) *yes-no-options*)
   (set! (-> *options-remap* (progress-screen pal-now-60hz)) *yes-no-options*)
@@ -2134,6 +2283,8 @@
   (set! (-> *game-options-pc* 5 value-to-modify) (&-> *progress-carousell* int-backup))
   (set! (-> *game-options-pc* 6 value-to-modify) (&-> *progress-carousell* int-backup))
   (set! (-> *game-options-pc* 7 value-to-modify) (&-> *progress-carousell* int-backup))
+  (dotimes (i 7)
+    (set! (-> *game-options-console* (+ i 1) value-to-modify) (-> *game-options-pc* (+ i 1) value-to-modify)))
   (set! (-> *graphic-options-pc* 1 value-to-modify) (&-> *progress-carousell* int-backup))
   (set! (-> *graphic-options-pc* 3 value-to-modify) (&-> *pc-settings* vsync?))
   (set! (-> *graphic-options-pc* 5 value-to-modify) (&-> *progress-carousell* int-backup))

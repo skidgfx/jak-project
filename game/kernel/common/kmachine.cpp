@@ -1098,7 +1098,10 @@ void pc_set_gfx_hack(u64 which, u32 symptr) {
 }
 
 u32 pc_get_os() {
-#ifdef _WIN32
+#ifdef OG_PLATFORM_PS4
+  // checked before the PC ones: the PS4's compiler defines none of them anyway
+  return g_pc_port_funcs.intern_from_c("ps4").offset;
+#elif defined(_WIN32)
   return g_pc_port_funcs.intern_from_c("windows").offset;
 #elif __linux__
   return g_pc_port_funcs.intern_from_c("linux").offset;
