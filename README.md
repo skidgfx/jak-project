@@ -34,7 +34,7 @@ OpenGL through Mesa on the PS4's GPU.
 
 ### 1. Install the PKG
 
-Download `Jak-I-PS4-v1.00.pkg` from this repository's
+Download `IV0000-OGPT00003_00-OGJAK10000000000.pkg` (Jak I) from this repository's
 [releases](https://github.com/skidgfx/jak-project/releases) and install it on your PS4 like any
 other homebrew package.
 
