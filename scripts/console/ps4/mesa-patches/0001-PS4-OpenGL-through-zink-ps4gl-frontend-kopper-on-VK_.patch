@@ -1,0 +1,745 @@
+From 7444ef869ad49557fb6d0036888afb7db359ab8b Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 20 Dec 2026 18:32:16 +0000
+Subject: [PATCH] PS4: OpenGL through zink - ps4gl frontend, kopper on
+ VK_EXT_headless_surface, static Vulkan entry point (AI-assisted)
+
+- zink: load Vulkan through ps4-kit's ps4kit_vk_get_instance_proc_addr()
+  instead of dlopen, and take vkGetDeviceProcAddr from the instance.
+- zink kopper: a KOPPER_HEADLESS drawable type on VK_EXT_headless_surface
+  (ps4-kit's VideoOut swapchain, fixed 1920x1080).
+- frontends/ps4gl: a small GL frontend (one screen drawable, contexts,
+  swap buffers, get_proc_address), modeled on hgl and dri/kopper.
+- hud: no BSD sysctl CPU stats on the PS4.
+- u_thread: __thread instead of thread_local on the PS4 (the C++ TLS
+  wrapper became an unresolved import).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/gallium/auxiliary/hud/hud_cpu.c     |   2 +-
+ src/gallium/drivers/zink/zink_kopper.c  |  17 +
+ src/gallium/drivers/zink/zink_kopper.h  |   3 +-
+ src/gallium/drivers/zink/zink_screen.c  |  19 +
+ src/gallium/frontends/ps4gl/meson.build |  17 +
+ src/gallium/frontends/ps4gl/ps4gl.c     | 456 ++++++++++++++++++++++++
+ src/gallium/frontends/ps4gl/ps4gl.h     |  55 +++
+ src/gallium/meson.build                 |   3 +
+ src/util/u_thread.h                     |   5 +-
+ 9 files changed, 573 insertions(+), 4 deletions(-)
+ create mode 100644 src/gallium/frontends/ps4gl/meson.build
+ create mode 100644 src/gallium/frontends/ps4gl/ps4gl.c
+ create mode 100644 src/gallium/frontends/ps4gl/ps4gl.h
+
+diff --git a/src/gallium/auxiliary/hud/hud_cpu.c b/src/gallium/auxiliary/hud/hud_cpu.c
+index ce66a03d0e8..e26bd9e854e 100644
+--- a/src/gallium/auxiliary/hud/hud_cpu.c
++++ b/src/gallium/auxiliary/hud/hud_cpu.c
+@@ -95,7 +95,7 @@ get_cpu_stats(unsigned cpu_index, uint64_t *busy_time, uint64_t *total_time)
+    return true;
+ }
+ 
+-#elif DETECT_OS_BSD
++#elif DETECT_OS_BSD && !defined(__PS4__)
+ 
+ static bool
+ get_cpu_stats(unsigned cpu_index, uint64_t *busy_time, uint64_t *total_time)
+diff --git a/src/gallium/drivers/zink/zink_kopper.c b/src/gallium/drivers/zink/zink_kopper.c
+index 4ab583922c8..acf4db9b62a 100644
+--- a/src/gallium/drivers/zink/zink_kopper.c
++++ b/src/gallium/drivers/zink/zink_kopper.c
+@@ -80,6 +80,9 @@ init_dt_type(struct kopper_displaytarget *cdt)
+       cdt->type = KOPPER_WIN32;
+       break;
+ #endif
++   case VK_STRUCTURE_TYPE_HEADLESS_SURFACE_CREATE_INFO_EXT:
++      cdt->type = KOPPER_HEADLESS;
++      break;
+    default:
+       UNREACHABLE("unsupported!");
+    }
+@@ -119,6 +122,11 @@ kopper_CreateSurface(struct zink_screen *screen, struct kopper_displaytarget *cd
+       break;
+    }
+ #endif
++   case VK_STRUCTURE_TYPE_HEADLESS_SURFACE_CREATE_INFO_EXT: {
++      VkHeadlessSurfaceCreateInfoEXT *headless = (VkHeadlessSurfaceCreateInfoEXT *)&cdt->info.bos;
++      error = VKSCR(CreateHeadlessSurfaceEXT)(screen->instance, headless, NULL, &surface);
++      break;
++   }
+    default:
+       UNREACHABLE("unsupported!");
+    }
+@@ -235,6 +243,10 @@ find_dt_entry(struct zink_screen *screen, const struct kopper_displaytarget *cdt
+       break;
+    }
+ #endif
++   case KOPPER_HEADLESS:
++      /* one screen: every headless drawable is the same VideoOut */
++      he = _mesa_hash_table_search(&screen->dts, (void *)(uintptr_t)1);
++      break;
+    default:
+       UNREACHABLE("unsupported!");
+    }
+@@ -313,6 +325,7 @@ kopper_CreateSwapchain(struct zink_screen *screen, struct kopper_displaytarget *
+    switch (cdt->type) {
+    case KOPPER_X11:
+    case KOPPER_WIN32:
++   case KOPPER_HEADLESS: /* ps4-kit's surface reports the fixed 1920x1080 screen */
+       /* With Xcb, minImageExtent, maxImageExtent, and currentExtent must always equal the window size.
+        * ...
+        * Due to above restrictions, it is only possible to create a new swapchain on this
+@@ -444,6 +457,7 @@ zink_kopper_displaytarget_create(struct zink_screen *screen, unsigned tex_usage,
+             break;
+          case KOPPER_WAYLAND:
+          case KOPPER_WIN32:
++         case KOPPER_HEADLESS:
+             _mesa_hash_table_init(&screen->dts, screen, _mesa_hash_pointer, _mesa_key_pointer_equal);
+             break;
+          default:
+@@ -516,6 +530,9 @@ zink_kopper_displaytarget_create(struct zink_screen *screen, unsigned tex_usage,
+       break;
+    }
+ #endif
++   case KOPPER_HEADLESS:
++      _mesa_hash_table_insert(&screen->dts, (void *)(uintptr_t)1, cdt);
++      break;
+    default:
+       UNREACHABLE("unsupported!");
+    }
+diff --git a/src/gallium/drivers/zink/zink_kopper.h b/src/gallium/drivers/zink/zink_kopper.h
+index fba05a0868d..f591d1cf91a 100644
+--- a/src/gallium/drivers/zink/zink_kopper.h
++++ b/src/gallium/drivers/zink/zink_kopper.h
+@@ -74,7 +74,8 @@ struct kopper_swapchain {
+ enum kopper_type {
+    KOPPER_X11,
+    KOPPER_WAYLAND,
+-   KOPPER_WIN32
++   KOPPER_WIN32,
++   KOPPER_HEADLESS, /* VK_EXT_headless_surface: the PS4's VideoOut through ps4-kit */
+ };
+ 
+ struct kopper_displaytarget
+diff --git a/src/gallium/drivers/zink/zink_screen.c b/src/gallium/drivers/zink/zink_screen.c
+index 732bdcd8fe6..21aea546f9a 100644
+--- a/src/gallium/drivers/zink/zink_screen.c
++++ b/src/gallium/drivers/zink/zink_screen.c
+@@ -3365,6 +3365,16 @@ zink_internal_create_screen(const struct pipe_screen_config *config, int64_t dev
+ 
+    u_trace_state_init();
+ 
++#ifdef __PS4__
++   /* PS4: no Vulkan loader. RADV is linked into the app, with ps4-kit's VideoOut surface and
++    * swapchain on top; ps4-kit hands out its vkGetInstanceProcAddr. vkGetDeviceProcAddr is looked
++    * up once the instance exists (below). */
++   {
++      extern void *ps4kit_vk_get_instance_proc_addr(void);
++      screen->vk_GetInstanceProcAddr = (PFN_vkGetInstanceProcAddr)ps4kit_vk_get_instance_proc_addr();
++      screen->vk_GetDeviceProcAddr = (PFN_vkGetDeviceProcAddr)(uintptr_t)1; /* set below */
++   }
++#else
+    screen->loader_lib = util_dl_open(VK_LIBNAME);
+    if (!screen->loader_lib) {
+       if (!screen->driver_name_is_inferred)
+@@ -3374,6 +3384,7 @@ zink_internal_create_screen(const struct pipe_screen_config *config, int64_t dev
+ 
+    screen->vk_GetInstanceProcAddr = (PFN_vkGetInstanceProcAddr)util_dl_get_proc_address(screen->loader_lib, "vkGetInstanceProcAddr");
+    screen->vk_GetDeviceProcAddr = (PFN_vkGetDeviceProcAddr)util_dl_get_proc_address(screen->loader_lib, "vkGetDeviceProcAddr");
++#endif
+    if (!screen->vk_GetInstanceProcAddr ||
+        !screen->vk_GetDeviceProcAddr) {
+       if (!screen->driver_name_is_inferred)
+@@ -3406,6 +3417,14 @@ zink_internal_create_screen(const struct pipe_screen_config *config, int64_t dev
+    screen->instance = instance;
+    screen->instance_info = &instance_info;
+    simple_mtx_unlock(&instance_lock);
++#ifdef __PS4__
++   screen->vk_GetDeviceProcAddr =
++      (PFN_vkGetDeviceProcAddr)screen->vk_GetInstanceProcAddr(screen->instance, "vkGetDeviceProcAddr");
++   if (!screen->vk_GetDeviceProcAddr) {
++      mesa_loge("ZINK: no vkGetDeviceProcAddr");
++      goto fail;
++   }
++#endif
+ 
+    if (zink_debug & ZINK_DEBUG_VALIDATION) {
+       if (!screen->instance_info->have_layer_KHRONOS_validation &&
+diff --git a/src/gallium/frontends/ps4gl/meson.build b/src/gallium/frontends/ps4gl/meson.build
+new file mode 100644
+index 00000000000..cc5413bce25
+--- /dev/null
++++ b/src/gallium/frontends/ps4gl/meson.build
+@@ -0,0 +1,17 @@
++# Copyright 2026 OpenGOAL console port contributors
++# SPDX-License-Identifier: MIT
++#
++# ps4gl: a minimal OpenGL frontend for the PS4 (ps4-kit). One window, the
++# 1920x1080 VideoOut screen, presented through zink's kopper with
++# VK_EXT_headless_surface (ps4-kit's ps4_vk_wsi).
++
++libps4gl = static_library(
++  'ps4gl',
++  files('ps4gl.c', 'ps4gl.h'),
++  include_directories : [
++    inc_include, inc_util, inc_mesa, inc_src,
++    inc_gallium, inc_gallium_aux, inc_gallium_drivers,
++  ],
++  dependencies : [idep_mesautil, idep_vulkan_util_headers, idep_nir_headers],
++  gnu_symbol_visibility : 'default',
++)
+diff --git a/src/gallium/frontends/ps4gl/ps4gl.c b/src/gallium/frontends/ps4gl/ps4gl.c
+new file mode 100644
+index 00000000000..99d6a692712
+--- /dev/null
++++ b/src/gallium/frontends/ps4gl/ps4gl.c
+@@ -0,0 +1,456 @@
++/*
++ * Copyright 2026 OpenGOAL console port contributors
++ * SPDX-License-Identifier: MIT
++ *
++ * ps4gl: a minimal OpenGL frontend for the PS4, modeled on the hgl (Haiku)
++ * frontend and dri/kopper.c. See ps4gl.h.
++ */
++
++#include "ps4gl.h"
++
++#include <stdio.h>
++#include <string.h>
++
++#include "pipe/p_screen.h"
++#include "pipe/p_context.h"
++#include "frontend/api.h"
++#include "util/format/u_format.h"
++#include "util/u_atomic.h"
++#include "util/u_inlines.h"
++#include "util/u_memory.h"
++#include "main/glthread.h"
++#include "main/menums.h"
++#include "state_tracker/st_context.h"
++#include "glapi/glapi/glapi.h"
++
++#include "zink/zink_public.h"
++#include "zink/zink_kopper.h"
++#include "kopper_interface.h"
++
++#define PS4GL_WIDTH  1920
++#define PS4GL_HEIGHT 1080
++
++struct ps4gl_drawable {
++   struct pipe_frontend_drawable base; /* must be first */
++   struct st_visual visual;
++   struct kopper_loader_info info;
++   struct pipe_resource *textures[ST_ATTACHMENT_COUNT];
++   unsigned texture_mask;
++   int swap_interval;
++   bool swap_interval_dirty;
++};
++
++struct ps4gl_context {
++   struct st_context *st;
++   struct ps4gl_config config;
++};
++
++static struct {
++   struct pipe_frontend_screen fscreen;
++   struct st_config_options options;
++   struct ps4gl_drawable *drawable;  /* created with the first context */
++   enum pipe_format color_format;
++   enum pipe_format depth_format;
++   unsigned samples;
++   bool initialized;
++} g;
++
++static __thread struct ps4gl_context *g_current;
++static char g_error[256];
++
++static void
++set_error(const char *msg)
++{
++   snprintf(g_error, sizeof(g_error), "%s", msg);
++   fprintf(stderr, "ps4gl: %s\n", msg);
++}
++
++const char *
++ps4gl_error(void)
++{
++   return g_error;
++}
++
++/* --- drawable -------------------------------------------------------------- */
++
++static void
++drawable_get_format(struct ps4gl_drawable *d, enum st_attachment_type statt,
++                    enum pipe_format *format, unsigned *bind)
++{
++   switch (statt) {
++   case ST_ATTACHMENT_FRONT_LEFT:
++   case ST_ATTACHMENT_BACK_LEFT:
++      *format = util_format_linear(d->visual.color_format);
++      *bind = PIPE_BIND_RENDER_TARGET | PIPE_BIND_SAMPLER_VIEW;
++      break;
++   case ST_ATTACHMENT_DEPTH_STENCIL:
++      *format = d->visual.depth_stencil_format;
++      *bind = PIPE_BIND_DEPTH_STENCIL;
++      break;
++   default:
++      *format = PIPE_FORMAT_NONE;
++      *bind = 0;
++      break;
++   }
++}
++
++static void
++drawable_allocate(struct ps4gl_drawable *d, const enum st_attachment_type *statts,
++                  unsigned count)
++{
++   struct pipe_screen *screen = g.fscreen.screen;
++   struct pipe_resource templ;
++   memset(&templ, 0, sizeof(templ));
++   templ.target = PIPE_TEXTURE_2D;
++   templ.width0 = PS4GL_WIDTH;
++   templ.height0 = PS4GL_HEIGHT;
++   templ.depth0 = 1;
++   templ.array_size = 1;
++
++   uint32_t attachments = 0;
++   for (unsigned i = 0; i < count; i++)
++      attachments |= BITFIELD_BIT(statts[i]);
++   bool front_only = (attachments & ST_ATTACHMENT_FRONT_LEFT_MASK) &&
++                     !(attachments & ST_ATTACHMENT_BACK_LEFT_MASK);
++
++   for (unsigned i = 0; i < count; i++) {
++      enum st_attachment_type statt = statts[i];
++      enum pipe_format format;
++      unsigned bind;
++
++      if (d->textures[statt])
++         continue;
++      drawable_get_format(d, statt, &format, &bind);
++      if (format == PIPE_FORMAT_NONE)
++         continue;
++
++      if (statt == ST_ATTACHMENT_BACK_LEFT || statt == ST_ATTACHMENT_DEPTH_STENCIL ||
++          (statt == ST_ATTACHMENT_FRONT_LEFT && front_only))
++         bind |= PIPE_BIND_DISPLAY_TARGET;
++
++      templ.format = format;
++      templ.bind = bind;
++      templ.nr_samples = 0;
++      templ.nr_storage_samples = 0;
++
++      if (statt < ST_ATTACHMENT_DEPTH_STENCIL) {
++         /* The back buffer (or a front-only buffer) is the swapchain; a
++          * front buffer next to a back buffer shares its swapchain. */
++         void *data;
++         if (statt == ST_ATTACHMENT_BACK_LEFT ||
++             (statt == ST_ATTACHMENT_FRONT_LEFT && front_only))
++            data = &d->info;
++         else
++            data = d->textures[ST_ATTACHMENT_BACK_LEFT];
++         if (data)
++            d->textures[statt] = screen->resource_create_drawable(screen, &templ, data);
++         if (!d->textures[statt])
++            set_error("resource_create_drawable failed (no swapchain)");
++      }
++      if (!d->textures[statt])
++         d->textures[statt] = screen->resource_create(screen, &templ);
++   }
++}
++
++static bool
++drawable_validate(struct st_context *st, struct pipe_frontend_drawable *pdrawable,
++                  const enum st_attachment_type *statts, unsigned count,
++                  struct pipe_resource **out, struct pipe_resource **resolve)
++{
++   struct ps4gl_drawable *d = (struct ps4gl_drawable *)pdrawable;
++   unsigned mask = 0;
++   for (unsigned i = 0; i < count; i++)
++      mask |= 1u << statts[i];
++
++   if (mask & ~d->texture_mask) {
++      _mesa_glthread_finish(st->ctx);
++      drawable_allocate(d, statts, count);
++      for (unsigned i = 0; i < ST_ATTACHMENT_COUNT; i++)
++         if (d->textures[i])
++            d->texture_mask |= 1u << i;
++   }
++
++   if (!out)
++      return true;
++   for (unsigned i = 0; i < count; i++)
++      pipe_resource_reference(&out[i], d->textures[statts[i]]);
++   (void)resolve;
++   return true;
++}
++
++static void
++present(struct pipe_context *pipe, struct ps4gl_drawable *d, struct pipe_resource *ptex)
++{
++   struct pipe_screen *screen = g.fscreen.screen;
++   if (d->swap_interval_dirty) {
++      zink_kopper_set_swap_interval(screen, ptex, d->swap_interval);
++      d->swap_interval_dirty = false;
++   }
++   screen->flush_frontbuffer(screen, pipe, ptex, 0, 0, d, 0, NULL);
++}
++
++static bool
++drawable_flush_front(struct st_context *st, struct pipe_frontend_drawable *pdrawable,
++                     enum st_attachment_type statt)
++{
++   struct ps4gl_drawable *d = (struct ps4gl_drawable *)pdrawable;
++   if (statt != ST_ATTACHMENT_FRONT_LEFT)
++      return false;
++   struct pipe_resource *ptex = d->textures[ST_ATTACHMENT_FRONT_LEFT];
++   if (!ptex)
++      return true;
++   st_context_flush(st, 0, NULL, NULL, NULL);
++   st->pipe->flush_resource(st->pipe, ptex);
++   present(st->pipe, d, ptex);
++   return true;
++}
++
++static uint32_t g_drawable_id;
++
++static struct ps4gl_drawable *
++drawable_create(void)
++{
++   struct ps4gl_drawable *d = CALLOC_STRUCT(ps4gl_drawable);
++   if (!d)
++      return NULL;
++
++   d->visual.buffer_mask = ST_ATTACHMENT_FRONT_LEFT_MASK | ST_ATTACHMENT_BACK_LEFT_MASK;
++   d->visual.color_format = g.color_format;
++   d->visual.depth_stencil_format = g.depth_format;
++   d->visual.accum_format = PIPE_FORMAT_NONE;
++   d->visual.samples = 0;
++   if (g.depth_format != PIPE_FORMAT_NONE)
++      d->visual.buffer_mask |= ST_ATTACHMENT_DEPTH_STENCIL_MASK;
++
++   VkHeadlessSurfaceCreateInfoEXT *headless = (VkHeadlessSurfaceCreateInfoEXT *)&d->info.bos;
++   headless->sType = VK_STRUCTURE_TYPE_HEADLESS_SURFACE_CREATE_INFO_EXT;
++   headless->pNext = NULL;
++   headless->flags = 0;
++   d->info.has_alpha = util_format_has_alpha(g.color_format);
++   d->info.initial_swap_interval = 1;
++   d->info.present_opaque = true;
++   d->swap_interval = 1;
++
++   d->base.visual = &d->visual;
++   d->base.flush_front = drawable_flush_front;
++   d->base.validate = drawable_validate;
++   d->base.fscreen = &g.fscreen;
++   d->base.ID = p_atomic_inc_return(&g_drawable_id);
++   p_atomic_set(&d->base.stamp, 1);
++   return d;
++}
++
++/* --- screen ---------------------------------------------------------------- */
++
++static int
++fscreen_get_param(struct pipe_frontend_screen *fscreen, enum st_manager_param param)
++{
++   (void)fscreen;
++   (void)param;
++   return 0;
++}
++
++int
++ps4gl_init(void)
++{
++   if (g.initialized)
++      return 0;
++
++   struct pipe_screen *screen = zink_create_screen(NULL, NULL);
++   if (!screen) {
++      set_error("zink_create_screen failed (no Vulkan device?)");
++      return -1;
++   }
++
++   memset(&g.fscreen, 0, sizeof(g.fscreen));
++   g.fscreen.screen = screen;
++   g.fscreen.get_param = fscreen_get_param;
++   memset(&g.options, 0, sizeof(g.options));
++
++   /* B8G8R8A8: one of the two formats the PS4 swapchain takes. */
++   g.color_format = PIPE_FORMAT_BGRA8888_UNORM;
++   g.depth_format = PIPE_FORMAT_Z24_UNORM_S8_UINT;
++   if (!screen->is_format_supported(screen, g.depth_format, PIPE_TEXTURE_2D, 0, 0,
++                                    PIPE_BIND_DEPTH_STENCIL))
++      g.depth_format = PIPE_FORMAT_Z32_FLOAT_S8X24_UINT;
++
++   int core = 0, compat = 0, es1 = 0, es2 = 0;
++   st_api_query_versions(&g.fscreen, &g.options, &core, &compat, &es1, &es2);
++   fprintf(stderr, "ps4gl: zink up, GL core %d.%d, compat %d.%d, ES %d.%d\n",
++           core / 10, core % 10, compat / 10, compat % 10, es2 / 10, es2 % 10);
++
++   g.initialized = true;
++   return 0;
++}
++
++void
++ps4gl_shutdown(void)
++{
++   if (!g.initialized)
++      return;
++   ps4gl_make_current(NULL);
++   if (g.drawable) {
++      st_api_destroy_drawable(&g.drawable->base);
++      for (unsigned i = 0; i < ST_ATTACHMENT_COUNT; i++)
++         pipe_resource_reference(&g.drawable->textures[i], NULL);
++      FREE(g.drawable);
++      g.drawable = NULL;
++   }
++   st_screen_destroy(&g.fscreen);
++   g.fscreen.screen->destroy(g.fscreen.screen);
++   g.initialized = false;
++}
++
++/* --- contexts -------------------------------------------------------------- */
++
++struct ps4gl_context *
++ps4gl_create_context(const struct ps4gl_config *config, struct ps4gl_context *share)
++{
++   if (!g.initialized && ps4gl_init() != 0)
++      return NULL;
++   if (!g.drawable) {
++      if (config->depth_bits == 0 && config->stencil_bits == 0)
++         g.depth_format = PIPE_FORMAT_NONE;
++      g.drawable = drawable_create();
++      if (!g.drawable) {
++         set_error("out of memory");
++         return NULL;
++      }
++   }
++
++   struct ps4gl_context *ctx = CALLOC_STRUCT(ps4gl_context);
++   if (!ctx) {
++      set_error("out of memory");
++      return NULL;
++   }
++   ctx->config = *config;
++
++   struct st_context_attribs attribs;
++   memset(&attribs, 0, sizeof(attribs));
++   attribs.profile = config->core_profile ? API_OPENGL_CORE : API_OPENGL_COMPAT;
++   if (config->core_profile && config->major * 10 + config->minor < 32)
++      attribs.profile = API_OPENGL_COMPAT;
++   attribs.major = config->major;
++   attribs.minor = config->minor;
++   if (config->forward_compatible)
++      attribs.flags |= ST_CONTEXT_FLAG_FORWARD_COMPATIBLE;
++   if (config->debug)
++      attribs.flags |= ST_CONTEXT_FLAG_DEBUG;
++   attribs.visual = g.drawable->visual;
++   attribs.options = g.options;
++
++   enum st_context_error err = ST_CONTEXT_SUCCESS;
++   ctx->st = st_api_create_context(&g.fscreen, &attribs, &err, share ? share->st : NULL);
++   if (!ctx->st) {
++      char msg[96];
++      snprintf(msg, sizeof(msg), "st_api_create_context failed (error %d)", (int)err);
++      set_error(msg);
++      FREE(ctx);
++      return NULL;
++   }
++   ctx->st->frontend_context = ctx;
++   return ctx;
++}
++
++void
++ps4gl_destroy_context(struct ps4gl_context *ctx)
++{
++   if (!ctx)
++      return;
++   if (g_current == ctx)
++      ps4gl_make_current(NULL);
++   st_context_flush(ctx->st, 0, NULL, NULL, NULL);
++   st_destroy_context(ctx->st);
++   FREE(ctx);
++}
++
++int
++ps4gl_make_current(struct ps4gl_context *ctx)
++{
++   if (g_current && g_current != ctx)
++      _mesa_glthread_finish(g_current->st->ctx);
++   if (!ctx) {
++      st_api_make_current(NULL, NULL, NULL);
++      g_current = NULL;
++      return 0;
++   }
++   if (!st_api_make_current(ctx->st, &g.drawable->base, &g.drawable->base)) {
++      set_error("st_api_make_current failed");
++      return -1;
++   }
++   g_current = ctx;
++   return 0;
++}
++
++struct ps4gl_context *
++ps4gl_get_current(void)
++{
++   return g_current;
++}
++
++/* --- presenting ------------------------------------------------------------ */
++
++struct swap_args {
++   struct st_context *st;
++   struct ps4gl_drawable *d;
++};
++
++static void
++before_flush(void *data)
++{
++   struct swap_args *args = data;
++   struct pipe_resource *back = args->d->textures[ST_ATTACHMENT_BACK_LEFT];
++   _mesa_glthread_finish(args->st->ctx);
++   if (back)
++      args->st->pipe->flush_resource(args->st->pipe, back);
++}
++
++void
++ps4gl_swap_buffers(void)
++{
++   struct ps4gl_context *ctx = g_current;
++   struct ps4gl_drawable *d = g.drawable;
++   if (!ctx || !d)
++      return;
++
++   _mesa_glthread_finish(ctx->st->ctx);
++   struct pipe_resource *back = d->textures[ST_ATTACHMENT_BACK_LEFT];
++   if (!back)
++      return;
++
++   struct swap_args args = { ctx->st, d };
++   st_context_flush(ctx->st, ST_FLUSH_END_OF_FRAME, NULL, before_flush, &args);
++   present(ctx->st->pipe, d, back);
++
++   /* As kopperSwapBuffersWithDamage: swap the pointers so that reading the
++    * front buffer returns what was just presented. */
++   if (d->textures[ST_ATTACHMENT_FRONT_LEFT]) {
++      d->textures[ST_ATTACHMENT_BACK_LEFT] = d->textures[ST_ATTACHMENT_FRONT_LEFT];
++      d->textures[ST_ATTACHMENT_FRONT_LEFT] = back;
++   }
++   p_atomic_inc(&d->base.stamp);
++}
++
++void
++ps4gl_set_swap_interval(int interval)
++{
++   if (!g.drawable)
++      return;
++   g.drawable->swap_interval = interval;
++   g.drawable->swap_interval_dirty = true;
++}
++
++void
++ps4gl_get_drawable_size(int *width, int *height)
++{
++   if (width)
++      *width = PS4GL_WIDTH;
++   if (height)
++      *height = PS4GL_HEIGHT;
++}
++
++void *
++ps4gl_get_proc_address(const char *name)
++{
++   return (void *)_mesa_glapi_get_proc_address(name);
++}
+diff --git a/src/gallium/frontends/ps4gl/ps4gl.h b/src/gallium/frontends/ps4gl/ps4gl.h
+new file mode 100644
+index 00000000000..735c7460f6b
+--- /dev/null
++++ b/src/gallium/frontends/ps4gl/ps4gl.h
+@@ -0,0 +1,55 @@
++/*
++ * Copyright 2026 OpenGOAL console port contributors
++ * SPDX-License-Identifier: MIT
++ *
++ * ps4gl: OpenGL on the PS4 through zink (GL over Vulkan) and ps4-kit's RADV.
++ *
++ * There is one drawable: the 1920x1080 VideoOut screen, presented by zink's
++ * kopper on a VK_EXT_headless_surface swapchain from ps4-kit's ps4_vk_wsi.
++ * Contexts are created against it and made current on the calling thread.
++ */
++#ifndef PS4GL_H
++#define PS4GL_H
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++struct ps4gl_context;
++
++struct ps4gl_config {
++   int major, minor;     /* requested GL version, e.g. 4.1 */
++   int core_profile;     /* 1: core profile, 0: compatibility */
++   int forward_compatible;
++   int debug;
++   int depth_bits;       /* 0 or 24 */
++   int stencil_bits;     /* 0 or 8 */
++   int samples;          /* 0/1: no MSAA */
++};
++
++/* Creates the zink screen. Returns 0 on success; ps4gl_error() says why not. */
++int ps4gl_init(void);
++void ps4gl_shutdown(void);
++
++struct ps4gl_context *ps4gl_create_context(const struct ps4gl_config *config,
++                                           struct ps4gl_context *share);
++void ps4gl_destroy_context(struct ps4gl_context *ctx);
++
++/* Binds ctx (NULL releases) and the screen drawable on this thread. */
++int ps4gl_make_current(struct ps4gl_context *ctx);
++struct ps4gl_context *ps4gl_get_current(void);
++
++/* Presents the back buffer. Blocks only when every swapchain image is busy. */
++void ps4gl_swap_buffers(void);
++/* 0: present immediately (may tear), 1: wait for vblank (default). */
++void ps4gl_set_swap_interval(int interval);
++
++void ps4gl_get_drawable_size(int *width, int *height);
++void *ps4gl_get_proc_address(const char *name);
++const char *ps4gl_error(void);
++
++#ifdef __cplusplus
++}
++#endif
++
++#endif
+diff --git a/src/gallium/meson.build b/src/gallium/meson.build
+index 9b02fd1189a..de24e4fc703 100644
+--- a/src/gallium/meson.build
++++ b/src/gallium/meson.build
+@@ -232,6 +232,9 @@ endif
+ if with_platform_haiku
+   subdir('frontends/hgl')
+ endif
++if with_gallium_zink and cc.get_define('__PS4__') != ''
++  subdir('frontends/ps4gl')
++endif
+ if with_gallium_st_d3d10umd
+   subdir('frontends/d3d10umd')
+   subdir('targets/d3d10umd')
+diff --git a/src/util/u_thread.h b/src/util/u_thread.h
+index 57ebdc51ba1..3e72a6a0670 100644
+--- a/src/util/u_thread.h
++++ b/src/util/u_thread.h
+@@ -45,8 +45,9 @@
+  * still want to use normal TLS (which involves a function call, but not the
+  * expensive pthread_getspecific() or its equivalent).
+  */
+-#if DETECT_OS_APPLE
+-/* Apple Clang emits wrappers when using thread_local that break module linkage,
++#if DETECT_OS_APPLE || defined(__PS4__)
++/* Apple Clang emits wrappers when using thread_local that break module linkage
++ * (and on the PS4 an unresolved weak wrapper becomes an import the loader rejects),
+  * but not with __thread
+  */
+ #define __THREAD_INITIAL_EXEC __thread
+-- 
+2.43.0
+

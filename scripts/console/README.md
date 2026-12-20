@@ -3,9 +3,9 @@
 Only the game runtime (`gk`) is built for a console. Extract and compile the game on a PC as usual
 (`task extract`, then build the game in the REPL); the console loads that compiled data.
 
-Status: the PS4 runtime compiles, links and packs into `eboot.bin`. It cannot draw yet: the PS4 has
-no OpenGL, and OpenGL over its Vulkan driver (Mesa Zink) is the next step. The renderer, input and
-audio are not hooked up.
+Status: the PS4 runtime compiles, links and packs into `eboot.bin`. OpenGL comes from Mesa's zink
+(GL over Vulkan) on ps4-kit's RADV, through a small frontend (`ps4gl`, see below); the game's
+renderer, input and audio are not hooked up to it yet.
 
 ## PS4
 
@@ -29,6 +29,22 @@ ninja -C build-ps4 gk gk_eboot        # -> build-ps4/game/gk_eboot/eboot.bin
 Package a staged folder (eboot.bin + `sce_sys/icon0.png`) with ps4-kit's `scripts/make-pkg.sh`.
 
 Game data and settings live under `/data/opengoal` on the console (`OG_CONSOLE_DATA_ROOT`).
+
+### OpenGL (ps4gl)
+
+The PS4 has no OpenGL driver. `scripts/console/ps4/mesa-patches/` adds to ps4-kit's Mesa tree:
+zink loading Vulkan from ps4-kit's statically linked RADV, kopper presenting on
+`VK_EXT_headless_surface` (ps4-kit's VideoOut swapchain, 1920x1080), and `ps4gl`, a minimal GL
+frontend (`ps4gl.h`: init, create/make-current contexts, swap buffers, get_proc_address).
+
+```sh
+source $PS4_KIT/toolchain/env.sh
+scripts/console/ps4/build-mesa-zink.sh       # -> $PSB/build/mesa-zink
+scripts/console/ps4/build-gl-test.sh         # tools/console/gl_test -> a PKG in $PSB/out
+```
+
+A CMake target links it with `include(scripts/console/ps4/ps4gl.cmake)` and `ps4gl_link(target)`.
+`gl_test` draws a triangle with GL 4.1 core and logs to `/data/opengoal/gl-test/`.
 
 ## PS5
 
