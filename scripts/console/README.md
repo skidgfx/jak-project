@@ -5,7 +5,8 @@ Only the game runtime (`gk`) is built for a console. Extract and compile the gam
 
 Status: the PS4 runtime compiles, links and packs into `eboot.bin`. OpenGL comes from Mesa's zink
 (GL over Vulkan) on ps4-kit's RADV, through a small frontend (`ps4gl`, see below); the game's
-renderer, input and audio are not hooked up to it yet.
+renderer draws through SDL's PS4 video driver (`game/system/ps4/SDL_ps4video.c`); input and audio
+are not hooked up yet.
 
 ## PS4
 
@@ -28,7 +29,26 @@ ninja -C build-ps4 gk gk_eboot        # -> build-ps4/game/gk_eboot/eboot.bin
 
 Package a staged folder (eboot.bin + `sce_sys/icon0.png`) with ps4-kit's `scripts/make-pkg.sh`.
 
-Game data and settings live under `/data/opengoal` on the console (`OG_CONSOLE_DATA_ROOT`).
+Game data and settings live under `/data/opengoal` on the console (`OG_CONSOLE_DATA_ROOT`):
+
+- `/data/opengoal/data/` - the game data, the same `data` folder a PC install has (below)
+- `/data/opengoal/user/` - settings and saves
+- `/data/opengoal/gk-args.txt` - optional arguments, as on a PC (default `-g jak1 -- -boot`)
+- `/data/opengoal/diag/` - ps4-kit's `boot-trace.log` and `crash.log`
+
+### Game data
+
+The console runtime loads game data compiled by the same source, so make it on a PC with this
+branch's tools: the `console-pc-tools` workflow builds them for Windows (artifact
+`opengoal-console-pc-tools-windows`, laid out like a release). In that folder:
+
+```
+extractor.exe -e -d -c "path\to\jak1.iso"
+```
+
+Optionally check it on the PC with `gk.exe -boot`. Then copy the `data` folder to
+`/data/opengoal/data` on the console, leaving out `data/decompiler_out` (not needed to play).
+Never commit or share the extracted data: it comes from your copy of the game.
 
 ### OpenGL (ps4gl)
 
