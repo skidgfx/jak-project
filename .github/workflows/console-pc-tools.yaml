@@ -42,7 +42,7 @@ jobs:
 
       - name: CMake Generation
         shell: cmd
-        run: cmake -B build --preset=Release-windows-clang .
+        run: cmake -B build --preset=Release-windows-clang-static .
 
       - name: Build
         shell: cmd
