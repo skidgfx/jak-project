@@ -96,6 +96,7 @@ int main() {
     say("[E] ps4gl_init failed: %s", ps4gl_error());
     return 1;
   }
+  say("zink screen created");
   ps4gl_config cfg{};
   cfg.major = 4;
   cfg.minor = 1;
@@ -104,6 +105,7 @@ int main() {
   cfg.depth_bits = 24;
   cfg.stencil_bits = 8;
   ps4gl_context* ctx = ps4gl_create_context(&cfg, nullptr);
+  say("context created: %s", ctx ? "yes" : "no");
   if (!ctx) {
     say("[E] ps4gl_create_context failed: %s", ps4gl_error());
     return 1;
@@ -112,6 +114,7 @@ int main() {
     say("[E] ps4gl_make_current failed: %s", ps4gl_error());
     return 1;
   }
+  say("context current");
   if (!gladLoadGLLoader((GLADloadproc)ps4gl_get_proc_address)) {
     say("[E] glad could not load OpenGL");
     return 1;
