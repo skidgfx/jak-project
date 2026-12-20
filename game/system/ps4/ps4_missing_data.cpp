@@ -122,11 +122,16 @@ void ps4_show_missing_data_screen(const std::string& game_name, const std::strin
     ImGui::Begin("setup", nullptr,
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
                      ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus);
-    const float qr_side = 520.0f;
-    const float margin = 140.0f;
-    ImGui::SetCursorPos(ImVec2(margin, 110));
+    // Text column and QR code side by side, the pair centered on the screen, inside the TV-safe
+    // area (5% in from each edge).
+    const float qr_side = 440.0f;
+    const float text_w = 1000.0f;
+    const float gap = 100.0f;
+    const float left = (io.DisplaySize.x - (text_w + gap + qr_side)) * 0.5f;
+    const float top = io.DisplaySize.y * 0.14f;
+    ImGui::SetCursorPos(ImVec2(left, top));
     ImGui::BeginGroup();
-    ImGui::PushTextWrapPos(io.DisplaySize.x - qr_side - 2 * margin);
+    ImGui::PushTextWrapPos(left + text_w);
     ImGui::SetWindowFontScale(1.6f);
     ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.2f, 1.0f), "Game data not found");
     ImGui::SetWindowFontScale(1.0f);
@@ -159,11 +164,14 @@ void ps4_show_missing_data_screen(const std::string& game_name, const std::strin
     ImGui::EndGroup();
 
     if (have_qr) {
-      ImGui::SetCursorPos(ImVec2(io.DisplaySize.x - qr_side - margin, 200));
-      ImGui::BeginGroup();
+      const float qr_x = left + text_w + gap;
+      ImGui::SetCursorPos(ImVec2(qr_x, top + 60));
       draw_qr(qr, qr_side);
-      ImGui::TextDisabled("%s", kProjectUrl);
-      ImGui::EndGroup();
+      // the address without its scheme, centered under the code (the full URL is too wide)
+      const char* caption = "github.com/skidgfx/jak-project";
+      const float caption_w = ImGui::CalcTextSize(caption).x;
+      ImGui::SetCursorPos(ImVec2(qr_x + (qr_side - caption_w) * 0.5f, ImGui::GetCursorPosY() + 12));
+      ImGui::TextDisabled("%s", caption);
     }
     ImGui::End();
     ImGui::Render();
