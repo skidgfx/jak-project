@@ -3,10 +3,10 @@
 Only the game runtime (`gk`) is built for a console. Extract and compile the game on a PC as usual
 (`task extract`, then build the game in the REPL); the console loads that compiled data.
 
-Status: the PS4 runtime compiles, links and packs into `eboot.bin`. OpenGL comes from Mesa's zink
+Status: Jak 1 plays on the PS4 (see the top-level README.md). OpenGL comes from Mesa's zink
 (GL over Vulkan) on ps4-kit's RADV, through a small frontend (`ps4gl`, see below); the game's
 renderer draws through SDL's PS4 video driver (`game/system/ps4/SDL_ps4video.c`); input and audio
-are not hooked up yet.
+come from scePad (an SDL virtual gamepad) and sceAudioOut.
 
 ## PS4
 
