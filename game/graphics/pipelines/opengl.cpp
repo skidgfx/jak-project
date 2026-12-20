@@ -10,6 +10,7 @@
 #include <mutex>
 #include <sstream>
 
+#include "common/common_types.h"
 #include "common/dma/dma_copy.h"
 #include "common/global_profiler/GlobalProfiler.h"
 #include "common/goal_constants.h"
@@ -239,8 +240,13 @@ static std::shared_ptr<GfxDisplay> gl_make_display(int width,
   if (!gl_inited) {
     {
       auto p = scoped_prof("startup::sdl::glad_init");
+#ifdef OG_PLATFORM_PS4
+      // No system libGL for gladLoadGL() to open: everything comes through SDL (ps4gl).
+      if (!gladLoadGLLoader((GLADloadproc)SDL_GL_GetProcAddress)) {
+#else
       gladLoadGLLoader((GLADloadproc)SDL_GL_GetProcAddress);
       if (!gladLoadGL()) {
+#endif
         lg::error("GL init fail");
         dialogs::create_error_message_dialog("Critical Error Encountered",
                                              "Unable to initialize OpenGL API.\nOpenGOAL requires "

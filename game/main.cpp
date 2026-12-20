@@ -5,6 +5,7 @@
 
 #define STBI_WINDOWS_UTF8
 
+#include <fstream>
 #include <string>
 
 #include "runtime.h"
@@ -135,6 +136,31 @@ int main(int argc, char** argv) {
                  "Remaining arguments (after '--') that are passed-through to the game itself");
   define_common_cli_arguments(app);
   app.allow_extras();
+#ifdef OG_PLATFORM_PLAYSTATION
+  // A console starts the program with no arguments. Take them from
+  // OG_CONSOLE_DATA_ROOT/gk-args.txt when it exists (the same arguments as on a PC, e.g.
+  // "-g jak1 -- -boot"), otherwise boot Jak 1 without the REPL.
+  std::vector<std::string> console_args = {argc > 0 ? argv[0] : "gk"};
+  if (argc <= 1) {
+    std::ifstream args_file(std::string(OG_CONSOLE_DATA_ROOT) + "/gk-args.txt");
+    std::string word;
+    while (args_file >> word) {
+      console_args.push_back(word);
+    }
+    if (console_args.size() == 1) {
+      console_args.insert(console_args.end(), {"-g", "jak1", "--", "-boot"});
+    }
+  } else {
+    console_args.assign(argv, argv + argc);
+  }
+  std::vector<char*> console_argv;
+  for (auto& arg : console_args) {
+    console_argv.push_back(arg.data());
+  }
+  console_argv.push_back(nullptr);
+  argc = (int)console_args.size();
+  argv = console_argv.data();
+#endif
   CLI11_PARSE(app, argc, argv);
 
   // Log the version the game is compiled against so we don't have to guess

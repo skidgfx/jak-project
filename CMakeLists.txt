@@ -324,6 +324,17 @@ if(OG_CONSOLE_BUILD)
         endif()
     endforeach()
 endif()
+if(PS4)
+    # The PS4 video driver (see third-party/cmake/modules/SDLOptions.cmake) and the OpenGL it
+    # draws with: ps4gl, Mesa zink on ps4-kit's RADV (scripts/console/ps4/ps4gl.cmake).
+    if(NOT DEFINED ENV{PS4_MESA_BUILD} AND NOT PS4_MESA_BUILD)
+        message(FATAL_ERROR "PS4: set PS4_MESA_BUILD to the build of scripts/console/ps4/build-mesa-zink.sh")
+    endif()
+    set(PS4_KIT_NETFS OFF CACHE BOOL "" FORCE)
+    include(${PS4_KIT_DIR}/ps4-kit.cmake)
+    target_sources(SDL3-static PRIVATE ${CMAKE_SOURCE_DIR}/game/system/ps4/SDL_ps4video.c)
+    target_include_directories(SDL3-static PRIVATE ${PS4_MESA_SRC}/src/gallium/frontends/ps4gl)
+endif()
 
 # build imgui
 include_directories(third-party/glad/include)

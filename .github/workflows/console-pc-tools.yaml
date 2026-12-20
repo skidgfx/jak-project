@@ -1,0 +1,60 @@
+# Console port: the Windows tools (extractor, goalc, gk) of this branch, bundled like a release.
+# The PS4 runtime must load game data compiled by the same source, so the data is made on a PC
+# with these tools (see scripts/console/README.md) and copied to the console.
+name: Console port PC tools
+
+on:
+  push:
+    branches:
+      - "claude/**"
+  workflow_dispatch: {}
+
+concurrency:
+  group: console-pc-tools-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: Windows tools
+    runs-on: windows-2022
+    timeout-minutes: 90
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+
+      - name: Install NASM
+        run: |
+          $chocoVersion = choco --version
+          if ($chocoVersion.StartsWith("2.")) {
+            choco install nasm --source="${{ github.workspace }}/third-party/nasm"
+          } else {
+            choco install ${{ github.workspace }}/third-party/nasm/old/nasm.2.15.05.nupkg
+          }
+
+      - uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Remove Strawberry Perl from PATH
+        run: |
+          $env:PATH = $env:PATH -replace "C:\\Strawberry\\c\\bin;", ""
+          "PATH=$env:PATH" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: CMake Generation
+        shell: cmd
+        run: cmake -B build --preset=Release-windows-clang .
+
+      - name: Build
+        shell: cmd
+        run: cmake --build build --parallel %NUMBER_OF_PROCESSORS% --target gk goalc extractor
+
+      - name: Bundle
+        shell: bash
+        run: |
+          mkdir -p bundle
+          ./.github/scripts/releases/extract_build_windows.sh ./bundle ./build/bin ./
+
+      - name: Upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: opengoal-console-pc-tools-windows
+          if-no-files-found: error
+          path: ./bundle

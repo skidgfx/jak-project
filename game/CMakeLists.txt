@@ -412,16 +412,15 @@ if (TARGET ffmpeg)
     target_link_libraries(runtime ffmpeg)
 endif ()
 
-if (PS4)
-    # ps4-kit's runtime (heap, stdio locking, file layer, crash log) and its eboot.bin packaging.
-    # Set up by scripts/console/ps4-toolchain.cmake.
-    set(PS4_KIT_NETFS OFF CACHE BOOL "" FORCE)
-    include(${PS4_KIT_DIR}/ps4-kit.cmake)
-endif ()
-
 add_executable(gk main.cpp)
 target_link_libraries(gk PRIVATE runtime)
 if (PS4)
+    # ps4-kit (included by the top-level CMakeLists.txt): its runtime (heap, stdio locking, file
+    # layer, crash log) and eboot.bin packaging; OpenGL through ps4gl.
+    include(${CMAKE_SOURCE_DIR}/scripts/console/ps4/ps4gl.cmake)
+    ps4gl_link(gk)
+    target_sources(gk PRIVATE system/ps4/ps4_diag.cpp)
+    target_include_directories(gk PRIVATE ${PS4_KIT_DIR}/runtime)
     ps4_kit_app(gk)
     # ps4-kit's getaddrinfo wrapper calls the C library's: pull that member in, or the plain name
     # stays an import that the eboot tool rejects

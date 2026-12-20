@@ -35,8 +35,10 @@ set(SDL_LOCALE OFF CACHE BOOL "" FORCE)
 set(SDL_X11_XSCRNSAVER OFF CACHE BOOL "" FORCE)
 set(SDL_X11_XTEST OFF CACHE BOOL "" FORCE)
 
-# PlayStation homebrew builds: no desktop windowing system. The offscreen driver gives an EGL
-# context without a window; the console port presents frames itself.
+# PlayStation homebrew builds: no desktop windowing system. On the PS4 the video driver is
+# game/system/ps4/SDL_ps4video.c (VideoOut + ps4gl), compiled into SDL's private driver slot by
+# CMakeLists.txt; SDL_VIDEO_DRIVER_PRIVATE and SDL_VIDEO_OPENGL are set here so SDL's generated
+# config has them (SDL itself never sets the first, and finds no GL headers for the second).
 if(OG_CONSOLE_BUILD)
     set(SDL_UNIX_CONSOLE_BUILD ON CACHE BOOL "" FORCE)
     set(SDL_X11 OFF CACHE BOOL "" FORCE)
@@ -54,4 +56,10 @@ if(OG_CONSOLE_BUILD)
     set(SDL_TRAY OFF CACHE BOOL "" FORCE)
     set(SDL_GPU OFF CACHE BOOL "" FORCE)
     set(SDL_RPATH OFF CACHE BOOL "" FORCE)
+    if(PS4)
+        set(SDL_OFFSCREEN OFF CACHE BOOL "" FORCE)
+        set(SDL_OPENGLES OFF CACHE BOOL "" FORCE)
+        set(SDL_VIDEO_DRIVER_PRIVATE 1)
+        set(SDL_VIDEO_OPENGL 1)
+    endif()
 endif()
