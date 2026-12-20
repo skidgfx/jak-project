@@ -12,6 +12,8 @@
  * Builds with the PS5 payload SDK (Makefile here) and with plain clang on Linux/FreeBSD.
  */
 #include <errno.h>
+#include <setjmp.h>
+#include <signal.h>
 #include <fcntl.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -44,6 +46,65 @@ static void say(const char* fmt, ...) {
 static const uint8_t k_code[] = {0xb8, 0x2a, 0x00, 0x00, 0x00, 0xc3};
 typedef int (*fn_t)(void);
 
+/*
+ * Run generated code without crashing the process when the memory turns out not to be executable.
+ * The fault handler makes the faulting call return -1 instead, as if it ran "mov eax, -1; ret".
+ * The register layout is the PS4's (mcontext at 0x40; rax, rip and rsp at slots 7, 20, 23, as
+ * xemu-ps4's probe uses); elsewhere sigsetjmp/siglongjmp does the same job.
+ */
+static volatile uintptr_t g_probe_code;
+static volatile int g_probe_faulted;
+static struct sigaction g_old_segv, g_old_bus;
+#ifndef __PS4__
+static sigjmp_buf g_probe_jmp;
+#endif
+
+static void probe_handler(int sig, siginfo_t* si, void* context) {
+  (void)sig;
+  (void)si;
+#ifdef __PS4__
+  uint64_t* regs = (uint64_t*)((char*)context + 0x40);
+  if (g_probe_code && regs[20] == g_probe_code) {
+    regs[20] = *(uint64_t*)regs[23]; /* return to the caller */
+    regs[23] += 8;
+    regs[7] = (uint64_t)-1; /* rax */
+    g_probe_faulted = 1;
+    return;
+  }
+  sigaction(SIGSEGV, &g_old_segv, NULL);
+  sigaction(SIGBUS, &g_old_bus, NULL);
+#else
+  (void)context;
+  g_probe_faulted = 1;
+  siglongjmp(g_probe_jmp, 1);
+#endif
+}
+
+/* returns the code's result, or -1 if running it faulted */
+static int run_probe(void* code) {
+  struct sigaction sa;
+  memset(&sa, 0, sizeof(sa));
+  sa.sa_sigaction = probe_handler;
+  sa.sa_flags = SA_SIGINFO;
+  sigemptyset(&sa.sa_mask);
+  g_probe_faulted = 0;
+  g_probe_code = (uintptr_t)code;
+  sigaction(SIGSEGV, &sa, &g_old_segv);
+  sigaction(SIGBUS, &sa, &g_old_bus);
+  int r = -1;
+#ifdef __PS4__
+  r = ((fn_t)code)();
+#else
+  if (sigsetjmp(g_probe_jmp, 1) == 0) {
+    r = ((fn_t)code)();
+  }
+#endif
+  sigaction(SIGSEGV, &g_old_segv, NULL);
+  sigaction(SIGBUS, &g_old_bus, NULL);
+  g_probe_code = 0;
+  return g_probe_faulted ? -1 : r;
+}
+
 static int test_rwx(void) {
   say("[1] RWX mapping, %u MB, hint %p ... ", EE_MAIN_MEM_SIZE >> 20, EE_MAIN_MEM_MAP);
   uint8_t* mem = mmap(EE_MAIN_MEM_MAP, EE_MAIN_MEM_SIZE, PROT_READ | PROT_WRITE | PROT_EXEC,
@@ -58,16 +119,20 @@ static int test_rwx(void) {
   int ok = 1;
   for (unsigned i = 0; i < sizeof(offsets) / sizeof(offsets[0]); i++) {
     memcpy(mem + offsets[i], k_code, sizeof(k_code));
-    int r = ((fn_t)(mem + offsets[i]))();
-    say("    run at +0x%zx -> %d %s\n", offsets[i], r, r == 42 ? "OK" : "WRONG");
+    int r = run_probe(mem + offsets[i]);
+    say("    run at +0x%zx -> %d %s\n", offsets[i], r, r == 42 ? "OK" : (r == -1 ? "FAULT (not executable)" : "WRONG"));
     ok &= (r == 42);
+  }
+  if (!ok) {
+    munmap(mem, EE_MAIN_MEM_SIZE);
+    return 0;
   }
   /* rewrite and rerun, like the REPL reloading a function */
   uint8_t patched[sizeof(k_code)];
   memcpy(patched, k_code, sizeof(k_code));
   patched[1] = 7;
   memcpy(mem + offsets[0], patched, sizeof(patched));
-  int r = ((fn_t)(mem + offsets[0]))();
+  int r = run_probe(mem + offsets[0]);
   say("    rewrite and rerun -> %d %s\n", r, r == 7 ? "OK" : "WRONG");
   ok &= (r == 7);
   munmap(mem, EE_MAIN_MEM_SIZE);
@@ -104,20 +169,30 @@ static int test_dual_view(void) {
   }
   say("rw=%p rx=%p\n", (void*)rw, (void*)rx);
   memcpy(rw + 0x100000, k_code, sizeof(k_code));
-  int r = ((fn_t)(rx + 0x100000))();
-  say("    write via rw, run via rx -> %d %s\n", r, r == 42 ? "OK" : "WRONG");
+  int r = run_probe(rx + 0x100000);
+  say("    write via rw, run via rx -> %d %s\n", r, r == 42 ? "OK" : (r == -1 ? "FAULT (not executable)" : "WRONG"));
   munmap(rw, EE_MAIN_MEM_SIZE);
   munmap(rx, EE_MAIN_MEM_SIZE);
   return r == 42;
 }
 
+#ifdef __PS4__
+int32_t sceKernelAvailableFlexibleMemorySize(size_t* size);
+#endif
+
 int main(void) {
   mkdir("/data/opengoal", 0777);
   g_log = fopen("/data/opengoal/exec_mem_test.txt", "w");
   say("OpenGOAL executable memory test\n");
-  /* the split-view test runs first: if the RWX test crashes the process, its result is already saved */
-  int dual = test_dual_view();
+#ifdef __PS4__
+  size_t flex = 0;
+  if (sceKernelAvailableFlexibleMemorySize(&flex) == 0) {
+    say("flexible memory available: %zu MB\n", flex >> 20);
+  }
+#endif
+  /* faults are caught (run_probe), so each test reports even if the memory can't run code */
   int rwx = test_rwx();
+  int dual = test_dual_view();
   say("RESULT: rwx=%s dual_view=%s\n", rwx ? "yes" : "no", dual ? "yes" : "no");
   if (rwx) {
     say("The PC x86-64 runtime can be used as is.\n");
