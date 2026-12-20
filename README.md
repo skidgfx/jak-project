@@ -1,4 +1,4 @@
-# The Precursor Legacy for PS4
+# Jak I for PS4
 
 A native PlayStation 4 port of **Jak and Daxter: The Precursor Legacy**, built on
 [OpenGOAL](https://github.com/open-goal/jak-project). It's not an emulator: OpenGOAL decompiled
@@ -34,7 +34,7 @@ OpenGL through Mesa on the PS4's GPU.
 
 ### 1. Install the PKG
 
-Download `The Precursor Legacy` PKG from this repository's releases and install it on your PS4 like
+Download the `Jak I` PKG from this repository's releases and install it on your PS4 like
 any other homebrew package.
 
 If you start it before step 3, it shows a setup screen that explains these steps, with a QR code
