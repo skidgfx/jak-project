@@ -42,6 +42,22 @@ The console runtime loads game data compiled by the same source, so make it on a
 branch's tools: the `console-pc-tools` workflow builds them for Windows (artifact
 `opengoal-console-pc-tools-windows`, laid out like a release). In that folder:
 
+The easy way is `opengoal-console-setup.exe` in that folder
+(`tools/console/setup_tool`). It walks through three steps:
+
+1. **Make the game data** from a disc image (`.iso`, or drop it on the window) or from the game
+   disc in a drive (copied to `data/iso_data/jak1` first). It runs `extractor.exe -e -d -c`
+   next to it and shows its progress.
+2. **Connect to the PS4** over FTP: turn on your homebrew enabler's FTP server (GoldHEN:
+   Settings > Server > FTP, port 2121) and enter the IP address it shows.
+3. **Send it to the console**: uploads what the runtime reads (`out/jak1/iso`, `out/jak1/fr3`,
+   `game/` assets and shaders, `custom_assets/jak1`) to `/data/opengoal/data`, skipping files
+   already there with the same size, so a stopped transfer picks up where it left off. A checkbox
+   sends the whole data folder instead. "Get logs from console" copies the runtime's logs and
+   crash reports into a `console-logs` folder next to the app.
+
+By hand, in that folder:
+
 ```
 extractor.exe -e -d -c "path\to\jak1.iso"
 ```

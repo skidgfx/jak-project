@@ -46,13 +46,14 @@ jobs:
 
       - name: Build
         shell: cmd
-        run: cmake --build build --parallel %NUMBER_OF_PROCESSORS% --target gk goalc extractor
+        run: cmake --build build --parallel %NUMBER_OF_PROCESSORS% --target gk goalc extractor console_setup
 
       - name: Bundle
         shell: bash
         run: |
           mkdir -p bundle
           ./.github/scripts/releases/extract_build_windows.sh ./bundle ./build/bin ./
+          cp ./build/bin/opengoal-console-setup.exe ./bundle/
 
       - name: Upload
         uses: actions/upload-artifact@v7

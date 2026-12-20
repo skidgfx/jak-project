@@ -1,3 +1,4 @@
+add_subdirectory(console/setup_tool)
 add_subdirectory(level_tools)
 
 add_executable(dgo_unpacker
