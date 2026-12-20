@@ -18,11 +18,16 @@
 
 #include "ps4gl.h"
 
+#include <orbis/Pad.h>
+#include <orbis/UserService.h>
+
 #define PS4VID_DRIVER_NAME "ps4"
 #define PS4_SCREEN_W       1920
 #define PS4_SCREEN_H       1080
 
 static int PS4_swap_interval = 1;
+static int PS4_pad = -1;                 // scePad handle
+static SDL_JoystickID PS4_pad_joystick = 0; // its SDL virtual gamepad
 
 static bool PS4_VideoInit(SDL_VideoDevice *_this)
 {
@@ -42,12 +47,133 @@ static bool PS4_VideoInit(SDL_VideoDevice *_this)
 
 static void PS4_VideoQuit(SDL_VideoDevice *_this)
 {
+    if (PS4_pad_joystick) {
+        SDL_DetachVirtualJoystick(PS4_pad_joystick);
+        PS4_pad_joystick = 0;
+    }
+    if (PS4_pad >= 0) {
+        scePadClose(PS4_pad);
+        PS4_pad = -1;
+    }
     ps4gl_shutdown();
+}
+
+// --- controller -----------------------------------------------------------
+// The DualShock 4 of the user who started the app, read with scePad and handed to SDL as a
+// virtual gamepad: SDL has no PS4 joystick driver, and the game reads its pad through SDL's
+// gamepad API. Buttons and axes are numbered as SDL_GamepadButton and SDL_GamepadAxis, so
+// SDL's automatic mapping for virtual gamepads maps them one to one.
+
+#define PS4_PAD_BUTTONS (SDL_GAMEPAD_BUTTON_DPAD_RIGHT + 1)
+
+static int PS4_pad_user = -1;
+static int PS4_pad_retry = 0;
+
+static void PS4_OpenPad(void)
+{
+    if (PS4_pad_retry-- > 0) {
+        return;
+    }
+    PS4_pad_retry = 120; // about two seconds between tries
+    if (PS4_pad_user < 0) {
+        sceUserServiceInitialize(NULL);
+        scePadInit();
+        int user = -1;
+        if (sceUserServiceGetInitialUser(&user) != 0 || user < 0) {
+            SDL_Log("ps4: no initial user for the controller");
+            return;
+        }
+        PS4_pad_user = user;
+    }
+    int pad = scePadOpen(PS4_pad_user, ORBIS_PAD_PORT_TYPE_STANDARD, 0, NULL);
+    if (pad < 0) {
+        SDL_Log("ps4: scePadOpen(user %d) failed: 0x%08x", PS4_pad_user, (unsigned)pad);
+        return;
+    }
+    PS4_pad = pad;
+    SDL_Log("ps4: controller opened, handle %d", pad);
+}
+
+static Sint16 PS4_StickAxis(Uint8 v)
+{
+    int a = ((int)v - 128) * 257;
+    return (Sint16)(a < -32768 ? -32768 : a > 32767 ? 32767 : a);
+}
+
+static void PS4_UpdatePad(void)
+{
+    if (PS4_pad < 0) {
+        PS4_OpenPad();
+        if (PS4_pad < 0) {
+            return;
+        }
+    }
+    if (!PS4_pad_joystick) {
+        SDL_VirtualJoystickDesc desc;
+        SDL_INIT_INTERFACE(&desc);
+        desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;
+        desc.naxes = SDL_GAMEPAD_AXIS_COUNT;
+        desc.nbuttons = PS4_PAD_BUTTONS;
+        desc.name = "PS4 Controller";
+        PS4_pad_joystick = SDL_AttachVirtualJoystick(&desc);
+        if (!PS4_pad_joystick) {
+            SDL_Log("ps4: SDL_AttachVirtualJoystick failed: %s", SDL_GetError());
+            return;
+        }
+    }
+    SDL_Joystick *joystick = SDL_GetJoystickFromID(PS4_pad_joystick);
+    if (!joystick) {
+        return; // not opened by the game (yet)
+    }
+
+    // ScePadData is larger in newer SDKs than OrbisPadData says: room to spare.
+    union {
+        OrbisPadData data;
+        Uint8 bytes[256];
+    } pad;
+    SDL_zero(pad);
+    if (scePadReadState(PS4_pad, &pad.data) < 0) {
+        return;
+    }
+    const Uint32 b = pad.data.buttons;
+    static const struct {
+        Uint32 ps4;
+        SDL_GamepadButton sdl;
+    } buttons[] = {
+        { ORBIS_PAD_BUTTON_CROSS, SDL_GAMEPAD_BUTTON_SOUTH },
+        { ORBIS_PAD_BUTTON_CIRCLE, SDL_GAMEPAD_BUTTON_EAST },
+        { ORBIS_PAD_BUTTON_SQUARE, SDL_GAMEPAD_BUTTON_WEST },
+        { ORBIS_PAD_BUTTON_TRIANGLE, SDL_GAMEPAD_BUTTON_NORTH },
+        { ORBIS_PAD_BUTTON_TOUCH_PAD, SDL_GAMEPAD_BUTTON_BACK },
+        { ORBIS_PAD_BUTTON_OPTIONS, SDL_GAMEPAD_BUTTON_START },
+        { ORBIS_PAD_BUTTON_L3, SDL_GAMEPAD_BUTTON_LEFT_STICK },
+        { ORBIS_PAD_BUTTON_R3, SDL_GAMEPAD_BUTTON_RIGHT_STICK },
+        { ORBIS_PAD_BUTTON_L1, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER },
+        { ORBIS_PAD_BUTTON_R1, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER },
+        { ORBIS_PAD_BUTTON_UP, SDL_GAMEPAD_BUTTON_DPAD_UP },
+        { ORBIS_PAD_BUTTON_DOWN, SDL_GAMEPAD_BUTTON_DPAD_DOWN },
+        { ORBIS_PAD_BUTTON_LEFT, SDL_GAMEPAD_BUTTON_DPAD_LEFT },
+        { ORBIS_PAD_BUTTON_RIGHT, SDL_GAMEPAD_BUTTON_DPAD_RIGHT },
+    };
+    for (size_t i = 0; i < SDL_arraysize(buttons); ++i) {
+        SDL_SetJoystickVirtualButton(joystick, buttons[i].sdl, (b & buttons[i].ps4) != 0);
+    }
+    SDL_SetJoystickVirtualAxis(joystick, SDL_GAMEPAD_AXIS_LEFTX, PS4_StickAxis(pad.data.leftStick.x));
+    SDL_SetJoystickVirtualAxis(joystick, SDL_GAMEPAD_AXIS_LEFTY, PS4_StickAxis(pad.data.leftStick.y));
+    SDL_SetJoystickVirtualAxis(joystick, SDL_GAMEPAD_AXIS_RIGHTX, PS4_StickAxis(pad.data.rightStick.x));
+    SDL_SetJoystickVirtualAxis(joystick, SDL_GAMEPAD_AXIS_RIGHTY, PS4_StickAxis(pad.data.rightStick.y));
+    SDL_SetJoystickVirtualAxis(joystick, SDL_GAMEPAD_AXIS_LEFT_TRIGGER,
+                               (Sint16)(pad.data.analogButtons.l2 * 32767 / 255));
+    SDL_SetJoystickVirtualAxis(joystick, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER,
+                               (Sint16)(pad.data.analogButtons.r2 * 32767 / 255));
 }
 
 static void PS4_PumpEvents(SDL_VideoDevice *_this)
 {
-    // The controller comes through SDL's joystick layer, not the video driver.
+    // SDL updates the joysticks right after this, which applies what PS4_UpdatePad set.
+    if (SDL_WasInit(SDL_INIT_JOYSTICK)) {
+        PS4_UpdatePad();
+    }
 }
 
 static bool PS4_CreateWindow(SDL_VideoDevice *_this, SDL_Window *window, SDL_PropertiesID create_props)

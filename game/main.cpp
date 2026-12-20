@@ -24,6 +24,13 @@
 
 #include "third-party/CLI11.hpp"
 
+#ifdef OG_PLATFORM_PS4
+#include <cstdlib>
+
+#include <sys/stat.h>
+void ps4_sync_stats_start();  // system/ps4/ps4_diag.cpp
+#endif
+
 #ifdef _WIN32
 extern "C" {
 __declspec(dllexport) unsigned long NvOptimusEnablement = 0x00000001;
@@ -140,6 +147,12 @@ int main(int argc, char** argv) {
   // A console starts the program with no arguments. Take them from
   // OG_CONSOLE_DATA_ROOT/gk-args.txt when it exists (the same arguments as on a PC, e.g.
   // "-g jak1 -- -boot"), otherwise boot Jak 1 without the REPL.
+#ifdef OG_PLATFORM_PS4
+  // Mesa keeps compiled shaders here, so later launches skip the compile stutter.
+  mkdir((std::string(OG_CONSOLE_DATA_ROOT) + "/shader-cache").c_str(), 0777);
+  setenv("MESA_SHADER_CACHE_DIR", (std::string(OG_CONSOLE_DATA_ROOT) + "/shader-cache").c_str(), 0);
+  ps4_sync_stats_start();
+#endif
   std::vector<std::string> console_args = {argc > 0 ? argv[0] : "gk"};
   if (argc <= 1) {
     std::ifstream args_file(std::string(OG_CONSOLE_DATA_ROOT) + "/gk-args.txt");

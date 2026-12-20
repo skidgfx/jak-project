@@ -76,7 +76,8 @@ OpenGLRenderer::OpenGLRenderer(std::shared_ptr<TexturePool> texture_pool,
       m_collide_renderer(version),
       m_version(version) {
   // requires OpenGL 4.3
-#ifndef __APPLE__
+// On the PS4 every debug message goes to the system log, which is slow enough to lag the game
+#if !defined(__APPLE__) && !defined(OG_PLATFORM_PS4)
   // setup OpenGL errors
   glEnable(GL_DEBUG_OUTPUT);
   glDebugMessageCallback(opengl_error_callback, nullptr);

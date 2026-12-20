@@ -1,0 +1,100 @@
+From 59498678886e57e33df736e6c1e104b73ec50f7a Mon Sep 17 00:00:00 2001
+From: opengoal <opengoal@localhost>
+Date: Sun, 20 Dec 2026 21:22:01 +0000
+Subject: [PATCH] PS4: futexes through libkernel's _umtx_op, so simple_mtx and
+ queue fences take no kernel sync objects; zink frees the locks of a slab's
+ entries (AI-assisted)
+
+---
+ src/gallium/drivers/zink/zink_bo.c |  2 ++
+ src/util/futex.c                   | 43 ++++++++++++++++++++++++++++++
+ src/util/futex.h                   |  6 ++++-
+ 3 files changed, 50 insertions(+), 1 deletion(-)
+
+diff --git a/src/gallium/drivers/zink/zink_bo.c b/src/gallium/drivers/zink/zink_bo.c
+index c9e35e8287e..4611cb3d9ca 100644
+--- a/src/gallium/drivers/zink/zink_bo.c
++++ b/src/gallium/drivers/zink/zink_bo.c
+@@ -174,6 +174,8 @@ bo_slab_free(struct zink_screen *screen, struct pb_slab *pslab)
+    ASSERTED unsigned slab_size = slab->buffer->base.base.size;
+ 
+    assert(slab->base.num_entries * slab->base.entry_size <= slab_size);
++   for (unsigned i = 0; i < slab->base.num_entries; ++i)
++      simple_mtx_destroy(&slab->entries[i].lock);
+    FREE(slab->entries);
+    zink_bo_unref(screen, slab->buffer);
+    FREE(slab);
+diff --git a/src/util/futex.c b/src/util/futex.c
+index df3e949de3d..f29a2a252c5 100644
+--- a/src/util/futex.c
++++ b/src/util/futex.c
+@@ -56,6 +56,49 @@ int futex_wait(uint32_t *addr, int32_t value, const struct timespec *timeout)
+                     FUTEX_BITSET_MATCH_ANY);
+ }
+ 
++#elif defined(__PS4__)
++
++#include <assert.h>
++#include <errno.h>
++#include <time.h>
++
++/* libkernel's _umtx_op. The SDK has no <sys/umtx.h>: the FreeBSD 9 operation numbers. */
++int _umtx_op(void *obj, int op, unsigned long val, void *uaddr, void *uaddr2);
++#define PS4_UMTX_OP_WAKE      3
++#define PS4_UMTX_OP_WAIT_UINT 11
++
++int futex_wake(uint32_t *addr, int32_t count)
++{
++   assert(count >= 0);
++   return _umtx_op(addr, PS4_UMTX_OP_WAKE, (uint32_t)count, NULL, NULL) == -1 ? errno : 0;
++}
++
++int futex_wait(uint32_t *addr, int32_t value, const struct timespec *timeout)
++{
++   /* A relative timespec in uaddr2: FreeBSD 9 reads only that, a later kernel reads a struct
++    * _umtx_time (timespec first, then flags 0 = relative) of the size given in uaddr. */
++   struct {
++      struct timespec timeout;
++      uint32_t flags;
++      uint32_t clockid;
++   } tmo = {{0, 0}, 0, CLOCK_MONOTONIC};
++   void *uaddr = NULL, *uaddr2 = NULL;
++
++   if (timeout != NULL) {
++      struct timespec now;
++      clock_gettime(CLOCK_MONOTONIC, &now);
++      int64_t ns = (int64_t)(timeout->tv_sec - now.tv_sec) * 1000000000ll + (timeout->tv_nsec - now.tv_nsec);
++      if (ns <= 0)
++         return ETIMEDOUT;
++      tmo.timeout.tv_sec = ns / 1000000000ll;
++      tmo.timeout.tv_nsec = ns % 1000000000ll;
++      uaddr = (void *)(uintptr_t)sizeof(tmo);
++      uaddr2 = &tmo;
++   }
++
++   return _umtx_op(addr, PS4_UMTX_OP_WAIT_UINT, (uint32_t)value, uaddr, uaddr2) == -1 ? errno : 0;
++}
++
+ #elif defined(__FreeBSD__)
+ 
+ #include <assert.h>
+diff --git a/src/util/futex.h b/src/util/futex.h
+index 319f02ef0eb..607ddf0ec07 100644
+--- a/src/util/futex.h
++++ b/src/util/futex.h
+@@ -29,7 +29,11 @@
+ #else
+ #if defined(HAVE_LINUX_FUTEX_H) && defined(__linux__)
+ #define UTIL_FUTEX_SUPPORTED 1
+-#elif defined(__FreeBSD__) && !defined(__PS4__)
++#elif defined(__PS4__)
++/* _umtx_op from libkernel (futex.c): without it every simple_mtx is a pthread mutex, which the
++ * PS4 takes from a small kernel pool ("Internal Memory is running out") */
++#define UTIL_FUTEX_SUPPORTED 1
++#elif defined(__FreeBSD__)
+ #define UTIL_FUTEX_SUPPORTED 1
+ #elif defined(__OpenBSD__)
+ #define UTIL_FUTEX_SUPPORTED 1
+-- 
+2.43.0
+
