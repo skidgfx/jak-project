@@ -1,0 +1,25 @@
+From a12e0dcc0977a41f03afba51d6d0ab3be51d8327 Mon Sep 17 00:00:00 2001
+From: opengoal <opengoal@localhost>
+Date: Sun, 20 Dec 2026 21:32:57 +0000
+Subject: [PATCH] PS4: zink destroys a resource object's copy_lock (a pthread
+ rwlock leaked per buffer: the PS4's kernel pool ran out) (AI-assisted)
+
+---
+ src/gallium/drivers/zink/zink_resource.c | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/src/gallium/drivers/zink/zink_resource.c b/src/gallium/drivers/zink/zink_resource.c
+index 404dd0e132f..d23d98719d2 100644
+--- a/src/gallium/drivers/zink/zink_resource.c
++++ b/src/gallium/drivers/zink/zink_resource.c
+@@ -223,6 +223,7 @@ zink_destroy_resource_object(struct zink_screen *screen, struct zink_resource_ob
+    if (!obj->dt)
+       zink_destroy_resource_surface_cache(screen, &obj->surface_cache, obj->is_buffer);
+    simple_mtx_destroy(&obj->surface_mtx);
++   u_rwlock_destroy(&obj->copy_lock);
+    if (!obj->dt && zink_debug & ZINK_DEBUG_MEM)
+       zink_debug_mem_del(screen, obj->bo);
+    for (unsigned i = 0; i < ARRAY_SIZE(obj->copies); i++)
+-- 
+2.43.0
+

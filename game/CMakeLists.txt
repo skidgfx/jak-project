@@ -420,8 +420,8 @@ if (PS4)
     include(${CMAKE_SOURCE_DIR}/scripts/console/ps4/ps4gl.cmake)
     ps4gl_link(gk)
     target_sources(gk PRIVATE system/ps4/ps4_diag.cpp)
-    # The controller (SDL_ps4video.c, compiled into SDL3-static).
-    target_link_libraries(gk PRIVATE -lScePad -lSceUserService)
+    # The controller (SDL_ps4video.c, compiled into SDL3-static) and sound (989snd/player.cpp).
+    target_link_libraries(gk PRIVATE -lScePad -lSceUserService -lSceAudioOut)
     # ps4_diag.cpp counts the live pthread sync objects (the kernel pool they come from is small).
     foreach (fn pthread_mutex_init pthread_mutex_destroy pthread_cond_init pthread_cond_destroy
                 pthread_rwlock_init pthread_rwlock_destroy sem_init sem_destroy)

@@ -15,6 +15,10 @@
 #endif
 #include "common/log/log.h"
 
+#ifdef OG_PLATFORM_PS4
+#include <orbis/AudioOut.h>
+#endif
+
 namespace snd {
 
 u8 g_global_excite = 0;
@@ -28,6 +32,11 @@ Player::~Player() {
 }
 
 void Player::InitCubeb() {
+#ifdef OG_PLATFORM_PS4
+  mAudioRun = true;
+  mAudioThread = std::thread([this] { AudioOutLoop(); });
+  return;
+#endif
 #ifdef _WIN32
   HRESULT hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
   m_coinitialized = SUCCEEDED(hr);
@@ -70,6 +79,13 @@ void Player::InitCubeb() {
 }
 
 void Player::DestroyCubeb() {
+#ifdef OG_PLATFORM_PS4
+  mAudioRun = false;
+  if (mAudioThread.joinable()) {
+    mAudioThread.join();
+  }
+  return;
+#endif
   cubeb_stream_stop(mStream);
   cubeb_stream_destroy(mStream);
   cubeb_destroy(mCtx);
@@ -80,6 +96,35 @@ void Player::DestroyCubeb() {
   }
 #endif
 }
+
+#ifdef OG_PLATFORM_PS4
+void Player::AudioOutLoop() {
+  // 256 stereo frames at 48 kHz per output (5.3 ms); sceAudioOutOutput blocks until the previous
+  // buffer has played, which paces the mixer the way cubeb's callback does on a PC.
+  constexpr u32 kFrames = 256;
+  constexpr s32 kSystemUser = 255;  // SCE_USER_SERVICE_USER_ID_SYSTEM
+  s32 err = sceAudioOutInit();
+  if (err < 0 && (u32)err != 0x8026000Fu) {  // ..0F: already initialized
+    lg::error("sceAudioOutInit failed: {:#x}", (u32)err);
+  }
+  s32 port = sceAudioOutOpen(kSystemUser, ORBIS_AUDIO_OUT_PORT_TYPE_MAIN, 0, kFrames, 48000,
+                             ORBIS_AUDIO_OUT_PARAM_FORMAT_S16_STEREO);
+  if (port < 0) {
+    lg::error("sceAudioOutOpen failed: {:#x}", (u32)port);
+    return;
+  }
+  lg::info("audio: sceAudioOut port {}", port);
+  alignas(64) static s16Output buffers[2][kFrames];
+  int which = 0;
+  while (mAudioRun) {
+    Tick(buffers[which], kFrames);
+    sceAudioOutOutput(port, buffers[which]);
+    which ^= 1;
+  }
+  sceAudioOutOutput(port, nullptr);  // wait for the last buffer
+  sceAudioOutClose(port);
+}
+#endif
 
 long Player::sound_callback([[maybe_unused]] cubeb_stream* stream,
                             void* user,

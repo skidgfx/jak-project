@@ -2,10 +2,12 @@
 // SPDX-License-Identifier: ISC
 #pragma once
 
+#include <atomic>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <span>
+#include <thread>
 #include <vector>
 
 #include "ame_handler.h"
@@ -85,6 +87,13 @@ class Player {
   Synth mSynth;
   VoiceManager mVmanager;
   s32 mTick{0};
+
+#ifdef OG_PLATFORM_PS4
+  // The PS4 has no cubeb backend: a thread mixes into sceAudioOut (player_ps4.cpp).
+  std::thread mAudioThread;
+  std::atomic<bool> mAudioRun{false};
+  void AudioOutLoop();
+#endif
 
   cubeb* mCtx{nullptr};
   cubeb_stream* mStream{nullptr};
