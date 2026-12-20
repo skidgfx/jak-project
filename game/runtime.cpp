@@ -96,6 +96,11 @@
 #include "sce/sif_ee.h"
 #include "system/SystemThread.h"
 
+#ifndef MAP_32BIT
+// only used by the EE_MEM_LOW_MAP mapping, which is off; FreeBSD-based systems don't have it
+#define MAP_32BIT 0
+#endif
+
 u8* g_ee_main_mem = nullptr;
 u8* g_ee_main_mem_exec = nullptr;
 std::thread::id g_main_thread_id = std::thread::id();

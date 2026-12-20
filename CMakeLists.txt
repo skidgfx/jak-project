@@ -6,6 +6,19 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 project(jak)
 include(CTest)
 
+# PlayStation homebrew builds (PS4: ps4-kit / OpenOrbis toolchain sets PS4; PS5: the payload SDK
+# sets PS5). Only the game runtime is built for the console: the compiler, decompiler, tools and
+# tests stay on the PC, which also extracts and compiles the game data that the console loads.
+if(PS4 OR PS5)
+    set(OG_CONSOLE_BUILD ON)
+    message(STATUS "Console build: only the game runtime (gk) is built")
+    # An undefined weak symbol becomes an import that the PS4's eboot tool rejects: turn off zstd's
+    # optional tracing hooks, which are declared that way.
+    add_compile_definitions(ZSTD_TRACE=0)
+else()
+    set(OG_CONSOLE_BUILD OFF)
+endif()
+
 # Include third-party modules
 set(CMAKE_MODULE_PATH ${PROJECT_SOURCE_DIR}/third-party/cmake/modules/)
 
@@ -248,7 +261,10 @@ else()
     set(CURL_USE_OPENSSL ON)
 endif()
 include_directories(third-party/curl/include)
-if(STATICALLY_LINK)
+if(OG_CONSOLE_BUILD)
+    # no libcurl on the console yet: web requests from the game are answered with an error
+    add_compile_definitions(OG_NO_CURL)
+elseif(STATICALLY_LINK)
     build_third_party_lib(curl libcurl_static)
 else()
     build_third_party_lib(curl libcurl_shared)
@@ -282,7 +298,9 @@ add_subdirectory(common)
 build_third_party_lib(cubeb cubeb)
 
 # build LSP
-add_subdirectory(lsp)
+if(NOT OG_CONSOLE_BUILD)
+    add_subdirectory(lsp)
+endif()
 
 # build libco and zstd
 build_third_party_lib(libco libco)
@@ -295,36 +313,51 @@ if(STATICALLY_LINK)
 else()
     build_third_party_lib(SDL SDL3-shared)
 endif()
+if(OG_CONSOLE_BUILD)
+    # The console links with ld.lld directly, which doesn't take the compiler driver's -pthread
+    # (threads come from libkernel anyway).
+    foreach(_prop INTERFACE_LINK_OPTIONS INTERFACE_LINK_LIBRARIES)
+        get_target_property(_val SDL3-static ${_prop})
+        if(_val)
+            list(REMOVE_ITEM _val "-pthread" "-lpthread" "pthread")
+            set_target_properties(SDL3-static PROPERTIES ${_prop} "${_val}")
+        endif()
+    endforeach()
+endif()
 
 # build imgui
 include_directories(third-party/glad/include)
 include_directories(third-party/SDL/include)
 build_third_party_lib(imgui imgui)
 
-add_subdirectory(third-party/ffmpeg)
+if(NOT OG_CONSOLE_BUILD)
+    add_subdirectory(third-party/ffmpeg)
+endif()
 
 # build the game code in C++
 add_subdirectory(game)
 
-# build the compiler
-add_subdirectory(goalc)
+if(NOT OG_CONSOLE_BUILD)
+    # build the compiler
+    add_subdirectory(goalc)
 
-# build standalone tools
-add_subdirectory(tools)
+    # build standalone tools
+    add_subdirectory(tools)
 
-# build decompiler
-add_subdirectory(decompiler)
+    # build decompiler
+    add_subdirectory(decompiler)
 
-# build the gtest libraries
-if(WIN32)
-    set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
+    # build the gtest libraries
+    if(WIN32)
+        set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
+    endif()
+
+    build_third_party_lib(googletest gtest)
+    include(GoogleTest)
+
+    # build tests
+    include(test/CMakeLists.txt)
 endif()
-
-build_third_party_lib(googletest gtest)
-include(GoogleTest)
-
-# build tests
-include(test/CMakeLists.txt)
 
 # build lzokay library
 build_third_party_lib(lzokay lzokay)
@@ -354,7 +387,9 @@ else()
     option(ZYDIS_BUILD_SHARED_LIB "Zydis: Build shared library" ON)
 endif()
 
-build_third_party_lib(zydis Zydis)
+if(NOT OG_CONSOLE_BUILD)
+    build_third_party_lib(zydis Zydis)
+endif()
 
 # Capstone (zydis replacement eventually)
 option(CAPSTONE_ARCHITECTURE_DEFAULT "Capstone: Disable all by default" OFF)
@@ -373,7 +408,9 @@ else()
 endif()
 
 include_directories(third-party/capstone/include)
-build_third_party_lib(capstone capstone)
+if(NOT OG_CONSOLE_BUILD)
+    build_third_party_lib(capstone capstone)
+endif()
 
 # windows memory management lib
 if(WIN32)

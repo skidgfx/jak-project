@@ -395,10 +395,14 @@ add_subdirectory(sound)
 # we build the runtime as a static library.
 add_library(runtime STATIC ${RUNTIME_SOURCE} "../third-party/glad/src/glad.c")
 
-target_link_libraries(runtime common fmt SDL3::SDL3 imgui discord-rpc sound stb_image libco libcurl)
+target_link_libraries(runtime common fmt SDL3::SDL3 imgui discord-rpc sound stb_image libco)
+if (NOT OG_CONSOLE_BUILD)
+    target_link_libraries(runtime libcurl)
+endif ()
 if (WIN32)
     target_link_libraries(runtime mman)
-else ()
+elseif (NOT OG_CONSOLE_BUILD)
+    # on the consoles, threads and dlopen are in libkernel
     target_link_libraries(runtime pthread dl)
 endif ()
 
@@ -408,8 +412,21 @@ if (TARGET ffmpeg)
     target_link_libraries(runtime ffmpeg)
 endif ()
 
+if (PS4)
+    # ps4-kit's runtime (heap, stdio locking, file layer, crash log) and its eboot.bin packaging.
+    # Set up by scripts/console/ps4-toolchain.cmake.
+    set(PS4_KIT_NETFS OFF CACHE BOOL "" FORCE)
+    include(${PS4_KIT_DIR}/ps4-kit.cmake)
+endif ()
+
 add_executable(gk main.cpp)
-target_link_libraries(gk runtime)
+target_link_libraries(gk PRIVATE runtime)
+if (PS4)
+    ps4_kit_app(gk)
+    # ps4-kit's getaddrinfo wrapper calls the C library's: pull that member in, or the plain name
+    # stays an import that the eboot tool rejects
+    target_link_options(gk PRIVATE --undefined=getaddrinfo)
+endif ()
 if (TARGET ffmpeg)
     add_custom_command(TARGET gk POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_if_different ${FFMPEG_RUNTIME_LIBS} $<TARGET_FILE_DIR:gk>)

@@ -10,6 +10,11 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 
+#if defined(__FreeBSD__) && !defined(BSD)
+// ghc::filesystem detects FreeBSD through <sys/param.h>'s BSD macro, which the console C library
+// (OpenOrbis musl) does not define.
+#define BSD 199506
+#endif
 #include "third-party/filesystem.hpp"
 
 #ifdef _WIN32
