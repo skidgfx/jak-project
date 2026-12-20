@@ -34,34 +34,38 @@ OpenGL through Mesa on the PS4's GPU.
 
 ### 1. Install the PKG
 
-Download the `Jak I` PKG from this repository's releases and install it on your PS4 like
-any other homebrew package.
+Download `Jak-I-PS4-v1.00.pkg` from this repository's
+[releases](https://github.com/skidgfx/jak-project/releases) and install it on your PS4 like any
+other homebrew package.
 
-If you start it before step 3, it shows a setup screen that explains these steps, with a QR code
-to this page.
+If you start it before the game data is on the console, it shows a setup screen that explains
+the next steps, with a QR code to this page.
 
-### 2. Build the game data on your PC
+### 2. Make the game data and send it to the PS4
 
-1. Download the Windows tools: open the latest successful
-   [console-pc-tools](../../actions/workflows/console-pc-tools.yaml) run and download
-   `opengoal-console-pc-tools-windows`. You need to be signed in to GitHub.
-2. Unzip it into a new folder, open PowerShell there, and run the extractor on your ISO:
+Download `jak-i-ps4-windows-tools.zip` from the same release and unzip it into a new folder.
 
-   ```powershell
-   .\extractor.exe -e -d -c "C:\path\to\JAK1.iso"
-   ```
+**The easy way:** run `opengoal-console-setup.exe`. It walks through three steps:
 
-   It decompiles your copy of the game and builds the game's content bundle, the `data` folder.
-   This takes a few minutes. When it finishes, the log ends with "Successfully built all ... targets".
+1. Make the game data from your disc image (`.iso`), or from the disc in a drive.
+2. Connect to the PS4 over FTP. Turn on your homebrew enabler's FTP server (GoldHEN: Settings >
+   Server > FTP) and enter the IP address it shows.
+3. Send the data to the console.
 
-The game data has to come from these tools, not from a regular OpenGOAL PC release: the PS4
-build includes changes that must be compiled into the data.
+**By hand:** open PowerShell in that folder and run the extractor on your ISO:
 
-### 3. Copy the data to the PS4
+```powershell
+.\extractor.exe -e -d -c "C:\path\to\JAK1.iso"
+```
 
-Copy the `data` folder to `/data/opengoal/data` on the PS4. You can leave out
-`data/decompiler_out`, because it isn't needed to play. When you update to a newer version, you
-usually only need to replace `/data/opengoal/data/out`.
+It decompiles your copy of the game and builds the game's content bundle (the `data` folder).
+This takes a few minutes, and the log ends with "Successfully built all ... targets". Then copy the
+`data` folder to `/data/opengoal/data` on the PS4. You can leave out `data/decompiler_out`, because
+it isn't needed to play.
+
+The game data must be made with the tools from the same release as the PKG, not with a regular
+OpenGOAL PC release, because the PS4 build includes changes that are compiled into the data. When
+you update, make the data again and replace `/data/opengoal/data/out`.
 
 ## Controls
 

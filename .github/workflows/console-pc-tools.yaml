@@ -10,10 +10,17 @@ on:
     paths-ignore:
       - "**.md"
   workflow_dispatch: {}
+  # a published release gets the tools as a zip (the PS4 PKG is uploaded by hand: it's built with
+  # ps4-kit, see scripts/console/README.md)
+  release:
+    types: [published]
 
 concurrency:
   group: console-pc-tools-${{ github.ref }}
   cancel-in-progress: true
+
+permissions:
+  contents: write
 
 jobs:
   windows:
@@ -61,3 +68,13 @@ jobs:
           name: opengoal-console-pc-tools-windows
           if-no-files-found: error
           path: ./bundle
+
+      - name: Attach to the release
+        if: github.event_name == 'release'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # tools only: no game data is made or included here (players build it from their disc)
+          cd bundle && 7z a ../jak-i-ps4-windows-tools.zip . > /dev/null && cd ..
+          gh release upload "${{ github.event.release.tag_name }}" jak-i-ps4-windows-tools.zip --clobber
