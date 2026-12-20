@@ -419,7 +419,8 @@ if (PS4)
     # layer, crash log) and eboot.bin packaging; OpenGL through ps4gl.
     include(${CMAKE_SOURCE_DIR}/scripts/console/ps4/ps4gl.cmake)
     ps4gl_link(gk)
-    target_sources(gk PRIVATE system/ps4/ps4_diag.cpp)
+    target_sources(gk PRIVATE system/ps4/ps4_diag.cpp system/ps4/ps4_missing_data.cpp
+                              ${CMAKE_SOURCE_DIR}/third-party/qrcodegen/qrcodegen.c)
     # The controller (SDL_ps4video.c, compiled into SDL3-static) and sound (989snd/player.cpp).
     target_link_libraries(gk PRIVATE -lScePad -lSceUserService -lSceAudioOut)
     # ps4_diag.cpp counts the live pthread sync objects (the kernel pool they come from is small).

@@ -29,6 +29,7 @@
 
 #include <sys/stat.h>
 void ps4_sync_stats_start();  // system/ps4/ps4_diag.cpp
+#include "game/system/ps4/ps4_missing_data.h"
 #endif
 
 #ifdef _WIN32
@@ -213,6 +214,17 @@ int main(int argc, char** argv) {
   GameLaunchOptions game_options;
   game_options.disable_display = disable_display;
   game_options.game_version = game_name_to_version(game_name);
+#ifdef OG_PLATFORM_PS4
+  // A fresh install has no game data (it's built from the player's own disc on a PC): say how
+  // to get it instead of failing on a black screen.
+  {
+    std::string missing;
+    if (!ps4_game_data_present(game_name, &missing)) {
+      ps4_show_missing_data_screen(game_name, missing);
+      return 1;
+    }
+  }
+#endif
   game_options.server_port =
       port_number == -1 ? DECI2_PORT - 1 + (int)game_options.game_version : port_number;
 
