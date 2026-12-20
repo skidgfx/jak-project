@@ -340,6 +340,12 @@ endif()
 include_directories(third-party/glad/include)
 include_directories(third-party/SDL/include)
 build_third_party_lib(imgui imgui)
+if(PS4)
+    # imgui's own GL loader opens libGL, which the PS4 doesn't have: use glad's functions, which
+    # the game has already loaded through SDL (ps4gl) when imgui starts.
+    target_compile_definitions(imgui PRIVATE IMGUI_IMPL_OPENGL_LOADER_CUSTOM)
+    target_compile_options(imgui PRIVATE -include ${CMAKE_SOURCE_DIR}/third-party/glad/include/glad/glad.h)
+endif()
 
 if(NOT OG_CONSOLE_BUILD)
     add_subdirectory(third-party/ffmpeg)

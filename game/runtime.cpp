@@ -171,9 +171,9 @@ void ee_runner(SystemThreadInterface& iface) {
         (u8*)mmap((void*)0x10000000, EE_MAIN_MEM_SIZE, PROT_EXEC | PROT_READ | PROT_WRITE,
 #if defined(__APPLE__) || !defined(MAP_POPULATE)
                   // macOS and FreeBSD have no map_populate
-                  MAP_ANONYMOUS | MAP_32BIT | MAP_PRIVATE, 0, 0);
+                  MAP_ANONYMOUS | MAP_32BIT | MAP_PRIVATE, -1, 0);
 #else
-                  MAP_ANONYMOUS | MAP_32BIT | MAP_PRIVATE | MAP_POPULATE, 0, 0);
+                  MAP_ANONYMOUS | MAP_32BIT | MAP_PRIVATE | MAP_POPULATE, -1, 0);
 #endif
   } else {
 #if defined(__APPLE__) && defined(__aarch64__)
@@ -183,7 +183,7 @@ void ee_runner(SystemThreadInterface& iface) {
 #else
     g_ee_main_mem =
         (u8*)mmap((void*)EE_MAIN_MEM_MAP, EE_MAIN_MEM_SIZE, PROT_EXEC | PROT_READ | PROT_WRITE,
-                  MAP_ANONYMOUS | MAP_PRIVATE, 0, 0);
+                  MAP_ANONYMOUS | MAP_PRIVATE, -1, 0);
 #endif
   }
 
