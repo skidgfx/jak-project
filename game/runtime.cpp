@@ -164,8 +164,8 @@ void ee_runner(SystemThreadInterface& iface) {
   if (EE_MEM_LOW_MAP) {
     g_ee_main_mem =
         (u8*)mmap((void*)0x10000000, EE_MAIN_MEM_SIZE, PROT_EXEC | PROT_READ | PROT_WRITE,
-#ifdef __APPLE__
-                  // has no map_populate
+#if defined(__APPLE__) || !defined(MAP_POPULATE)
+                  // macOS and FreeBSD have no map_populate
                   MAP_ANONYMOUS | MAP_32BIT | MAP_PRIVATE, 0, 0);
 #else
                   MAP_ANONYMOUS | MAP_32BIT | MAP_PRIVATE | MAP_POPULATE, 0, 0);
@@ -183,6 +183,12 @@ void ee_runner(SystemThreadInterface& iface) {
   }
 
   if (g_ee_main_mem == (u8*)(-1)) {
+#ifdef OG_PLATFORM_PLAYSTATION
+    // GOAL code is loaded into main memory and run from there, so the console must allow
+    // read-write-execute mappings for this process (the homebrew enabler's kernel patches do).
+    lg::error("Failed to map executable main memory: {}. Is the homebrew enabler running?",
+              strerror(errno));
+#endif
     lg::debug("Failed to initialize main memory! {}", strerror(errno));
     iface.initialization_complete();
     return;

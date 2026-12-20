@@ -70,6 +70,8 @@ fs::path get_user_config_dir() {
 #ifdef _WIN32
   auto config_base_dir = get_env("APPDATA");
   config_base_path = fs::path(config_base_dir);
+#elif defined(OG_PLATFORM_PLAYSTATION)
+  config_base_path = fs::path(OG_CONSOLE_DATA_ROOT) / "user";
 #elif __linux
   // Docs - https://specifications.freedesktop.org/basedir-spec/basedir-spec-latest.html
   // Prefer XDG_CONFIG_HOME if available
@@ -149,6 +151,9 @@ std::string get_current_executable_path() {
     return file_path.substr(4);
   }
   return file_path;
+#elif defined(OG_PLATFORM_PLAYSTATION)
+  // there is no /proc on the consoles; the runtime is installed next to its data
+  return std::string(OG_CONSOLE_DATA_ROOT) + "/gk";
 #elif __linux
   char buffer[FILENAME_MAX + 1];
   auto len = readlink("/proc/self/exe", buffer,

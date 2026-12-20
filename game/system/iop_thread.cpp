@@ -2,7 +2,7 @@
 
 #include "common/global_profiler/GlobalProfiler.h"
 
-#ifdef __linux__
+#ifdef OS_POSIX
 #include <unistd.h>
 #elif _WIN32
 #include <io.h>

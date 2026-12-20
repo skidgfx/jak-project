@@ -31,6 +31,28 @@ struct u128 {
 };
 static_assert(sizeof(u128) == 16, "u128");
 
-#if defined __linux || defined __linux__ || defined __APPLE__
+#if defined __linux || defined __linux__ || defined __APPLE__ || defined __FreeBSD__
 #define OS_POSIX
+#endif
+
+// PlayStation homebrew targets. Both consoles run a FreeBSD-derived OS on x86-64.
+// PS4: OpenOrbis / ps4-kit toolchains define __ORBIS__ and __PS4__.
+// PS5: the PS5 payload SDK defines __PROSPERO__.
+#if defined __ORBIS__ || defined __PS4__
+#define OG_PLATFORM_PS4
+#endif
+#if defined __PROSPERO__
+#define OG_PLATFORM_PS5
+#endif
+#if defined OG_PLATFORM_PS4 || defined OG_PLATFORM_PS5
+#define OG_PLATFORM_PLAYSTATION
+// Homebrew can write under /data on both consoles. The game data (out/<game>, iso_data, ...)
+// and the user's settings and saves all live under this folder.
+#define OG_CONSOLE_DATA_ROOT "/data/opengoal"
+#endif
+
+// Hosts that use the System V x86-64 calling convention with plain (non-underscored) symbol
+// names, so they share the *_systemv GOAL trampolines: Linux and FreeBSD (including the consoles).
+#if defined __x86_64__ && (defined __linux__ || defined __FreeBSD__)
+#define OG_SYSV_X86_64
 #endif

@@ -130,7 +130,7 @@ void KernelDispatch(u32 dispatcher_func) {
     if (ListenerFunction->value() != s7.offset) {
       auto result = call_goal_on_stack(Ptr<Function>(ListenerFunction->value()), goal_stack,
                                        s7.offset, g_ee_main_mem);
-#ifdef __linux__
+#if defined(__linux__) || defined(__FreeBSD__)
       cprintf("%ld\n", result);
 #else
       cprintf("%lld\n", result);

@@ -101,6 +101,9 @@ void* bootstrap_thread_func(void* x) {
   pthread_setname_np(pthread_self(), thd->name.c_str());
 #elif __APPLE__
   pthread_setname_np(thd->name.c_str());
+#elif defined(__FreeBSD__)
+  // FreeBSD spells this pthread_set_name_np, which the console C libraries don't all export.
+  // Thread names are only a debugging aid, so skip them there for now.
 #else
   SetThreadDescription(GetCurrentThread(), (LPCWSTR)utf8_string_to_wide_string(thd->name).c_str());
 #endif

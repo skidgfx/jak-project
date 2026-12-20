@@ -186,7 +186,8 @@ void setup_cpu_info() {
   setup_cpu_info_windows(gCpuInfo);
 #elif defined(__APPLE__)
   setup_cpu_info_macos(gCpuInfo);
-#elif defined(__linux__)
+#elif defined(__linux__) || defined(__FreeBSD__)
+  // without /proc/cpuinfo this falls back to cpuid, which is what FreeBSD-based systems need
   setup_cpu_info_linux(gCpuInfo);
 #else
   gCpuInfo.brand = "Unknown Brand";
