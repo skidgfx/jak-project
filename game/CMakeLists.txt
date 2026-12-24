@@ -420,7 +420,7 @@ if (PS4)
     include(${CMAKE_SOURCE_DIR}/scripts/console/ps4/ps4gl.cmake)
     ps4gl_link(gk)
     target_sources(gk PRIVATE system/ps4/ps4_diag.cpp system/ps4/ps4_game_data.cpp
-                              system/ps4/ps4_launcher.cpp
+                              system/ps4/ps4_launcher.cpp system/ps4/ps4_disc_copy.cpp
                               ${CMAKE_SOURCE_DIR}/third-party/qrcodegen/qrcodegen.c)
     # The controller (SDL_ps4video.c, compiled into SDL3-static) and sound (989snd/player.cpp).
     target_link_libraries(gk PRIVATE -lScePad -lSceUserService -lSceAudioOut)

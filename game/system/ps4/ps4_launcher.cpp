@@ -95,6 +95,19 @@ void draw_cross(ImDrawList* dl, ImVec2 c, float r, ImU32 color) {
   dl->AddLine(ImVec2(c.x - d, c.y + d), ImVec2(c.x + d, c.y - d), color, 3.f);
 }
 
+void draw_triangle(ImDrawList* dl, ImVec2 c, float r, ImU32 color) {
+  const float d = r * 0.55f;
+  dl->AddCircle(c, r, color, 0, 2.5f);
+  dl->AddTriangle(ImVec2(c.x, c.y - d), ImVec2(c.x + d * 0.9f, c.y + d * 0.55f),
+                  ImVec2(c.x - d * 0.9f, c.y + d * 0.55f), color, 3.f);
+}
+
+void draw_square(ImDrawList* dl, ImVec2 c, float r, ImU32 color) {
+  const float d = r * 0.42f;
+  dl->AddCircle(c, r, color, 0, 2.5f);
+  dl->AddRect(ImVec2(c.x - d, c.y - d), ImVec2(c.x + d, c.y + d), color, 0.f, 0, 3.f);
+}
+
 void draw_circle(ImDrawList* dl, ImVec2 c, float r, ImU32 color) {
   dl->AddCircle(c, r, color, 0, 2.5f);
   dl->AddCircle(c, r * 0.48f, color, 0, 3.f);
@@ -209,7 +222,8 @@ void draw_emblem(ImDrawList* dl, const GameInfo& g, ImVec2 min, ImVec2 max, floa
 
 class Launcher {
  public:
-  explicit Launcher(const std::string& root) : m_root(root) {
+  Launcher(const std::string& root, const DiscPaths& disc_paths)
+      : m_root(root), m_disc(root, disc_paths) {
     m_qr.resize(qrcodegen_BUFFER_LEN_MAX);
     std::vector<uint8_t> temp(qrcodegen_BUFFER_LEN_MAX);
     m_have_qr = qrcodegen_encodeText(kProjectUrl, temp.data(), m_qr.data(), qrcodegen_Ecc_MEDIUM,
@@ -225,7 +239,9 @@ class Launcher {
         break;
       }
     }
-    m_popup = show_install && !m_installed[m_selected];
+    if (show_install && !m_installed[m_selected]) {
+      open_popup(false);
+    }
   }
 
   void refresh() {
@@ -240,20 +256,45 @@ class Launcher {
     }
   }
 
+  // Cross: play, or open the install steps and then copy the disc.
   void confirm() {
-    if (!m_chosen.empty()) {
+    if (!m_chosen.empty() || m_disc.copying()) {
       return;
     }
     refresh();
-    if (m_installed[m_selected]) {
-      m_popup = false;
+    if (m_popup && (m_disc_only || !m_installed[m_selected])) {
+      if (!m_disc.status().have_copy) {
+        m_disc.start_copy();
+      }
+    } else if (m_installed[m_selected]) {
+      back();
       m_chosen = kGames[m_selected].name;
     } else {
-      m_popup = true;
+      open_popup(false);
     }
   }
 
-  void back() { m_popup = false; }
+  // Triangle: the disc of any game, also one that is installed. With a copy there, copy it again.
+  void disc() {
+    if (!m_chosen.empty()) {
+      return;
+    }
+    if (!m_popup) {
+      open_popup(m_installed[m_selected]);
+    } else if (m_disc.status().have_copy) {
+      m_disc.start_copy();
+    }
+  }
+
+  void stop() { m_disc.stop_copy(); }
+
+  // Circle. A running copy has to be stopped first, so that a stray press can't lose it.
+  void back() {
+    if (m_popup && !m_disc.copying()) {
+      m_popup = false;
+      m_disc.unwatch();
+    }
+  }
 
   const std::string& chosen() const { return m_chosen; }
 
@@ -285,7 +326,7 @@ class Launcher {
     for (size_t i = 0; i < kGames.size(); i++) {
       draw_card(dl, i);
     }
-    draw_hints(dl, h);
+    draw_hints(dl);
     if (m_popup) {
       draw_popup(dl, w, h);
     }
@@ -370,8 +411,14 @@ class Launcher {
                 2.f + 2.f * f);
   }
 
-  void draw_hints(ImDrawList* dl, float h) {
-    const float y = h - 128.f;
+  void open_popup(bool disc_only) {
+    m_popup = true;
+    m_disc_only = disc_only;
+    m_disc.watch(kGames[m_selected].name);
+  }
+
+  void draw_hints(ImDrawList* dl) {
+    const float y = 1080.f - 128.f;
     float x = kLeft;
     const ImU32 c = col(kDim);
     dl->AddTriangleFilled(ImVec2(x, y + 15), ImVec2(x + 15, y + 5), ImVec2(x + 15, y + 25), c);
@@ -380,81 +427,187 @@ class Launcher {
     x += 54 + text_size(30.f, "Choose").x + 60;
     draw_cross(dl, ImVec2(x + 15, y + 15), 15.f, c);
     draw_text(dl, ImVec2(x + 42, y), 30.f, c, m_installed[m_selected] ? "Play" : "How to install");
+    x += 42 + text_size(30.f, m_installed[m_selected] ? "Play" : "How to install").x + 60;
+    draw_triangle(dl, ImVec2(x + 15, y + 15), 15.f, c);
+    draw_text(dl, ImVec2(x + 42, y), 30.f, c, "Copy disc");
     const char* note = "Unofficial fan port. Bring your own discs.";
     draw_text(dl, ImVec2(1920.f - kLeft - text_size(26.f, note).x, y + 2), 26.f, col(kDim, 0.7f),
               note);
   }
 
+  // What the drive is doing, in a box. Returns the y below it.
+  float draw_disc_box(ImDrawList* dl, const DiscStatus& disc, ImVec2 at, float width) {
+    const GameInfo& g = kGames[m_selected];
+    std::string text;
+    ImVec4 color = kText;
+    switch (disc.state) {
+      case DiscState::NoDisc:
+        text = std::string("No disc yet. Put your ") + g.title + " PS2 disc in this PS4.";
+        color = kDim;
+        break;
+      case DiscState::NoAccess:
+        text =
+            "This PS4 doesn't let the launcher read the drive. Use the disc or an .iso on your "
+            "PC instead.";
+        color = kYellow;
+        break;
+      case DiscState::OtherDisc:
+        text = disc.message + " Put in your " + g.title + " PS2 disc.";
+        color = kYellow;
+        break;
+      case DiscState::Ready:
+        text = std::string("Your ") + g.title + " disc is in the drive. Press Cross to copy it.";
+        color = kGreen;
+        break;
+      case DiscState::Copied:
+        text = "The disc is copied. You can take it out.";
+        color = kGreen;
+        break;
+      case DiscState::Stopped:
+        text = std::string("Stopped.") + (disc.disc_ready ? " Press Cross to start again." : "");
+        color = kYellow;
+        break;
+      case DiscState::Failed:
+        text = disc.message;
+        color = kYellow;
+        break;
+      case DiscState::Copying: {
+        char line[128];
+        const double done = disc.bytes_done / 1e6, total = disc.bytes_total / 1e6;
+        const double speed = disc.seconds > 2 ? done / disc.seconds : 0;
+        if (disc.bytes_total == 0) {
+          snprintf(line, sizeof(line), "Reading the disc...");
+        } else if (speed > 0.01) {
+          const int left = int((total - done) / speed);
+          if (left >= 60) {
+            snprintf(line, sizeof(line), "Copying: %.0f of %.0f MB, about %d min left", done, total,
+                     (left + 59) / 60);
+          } else {
+            snprintf(line, sizeof(line), "Copying: %.0f of %.0f MB, less than a minute left", done,
+                     total);
+          }
+        } else {
+          snprintf(line, sizeof(line), "Copying: %.0f of %.0f MB", done, total);
+        }
+        text = line;
+        break;
+      }
+    }
+    const float pad = 20.f, size = 29.f;
+    const bool copying = disc.state == DiscState::Copying;
+    const float text_h = text_size(size, text.c_str(), width - 2 * pad).y;
+    const float height = text_h + 2 * pad + (copying ? 26.f : 0.f);
+    dl->AddRectFilled(at, ImVec2(at.x + width, at.y + height), IM_COL32(14, 17, 25, 255), 12.f);
+    dl->AddRect(at, ImVec2(at.x + width, at.y + height), col(color, 0.45f), 12.f, 0, 2.f);
+    draw_text_wrapped(dl, ImVec2(at.x + pad, at.y + pad), size, col(color), text, width - 2 * pad);
+    if (copying) {
+      const ImVec2 a(at.x + pad, at.y + pad + text_h + 14.f);
+      const ImVec2 b(at.x + width - pad, a.y + 12.f);
+      const float part = disc.bytes_total ? float(double(disc.bytes_done) / disc.bytes_total) : 0.f;
+      dl->AddRectFilled(a, b, col(g.accent, 0.2f), 6.f);
+      if (part > 0.f) {
+        dl->AddRectFilled(a, ImVec2(a.x + std::max(12.f, (b.x - a.x) * part), b.y), col(g.accent),
+                          6.f);
+      }
+    }
+    return at.y + height;
+  }
+
   void draw_popup(ImDrawList* dl, float w, float h) {
     const GameInfo& g = kGames[m_selected];
-    const bool installed = m_installed[m_selected];
+    const DiscStatus disc = m_disc.status();
+    const bool copying = disc.state == DiscState::Copying;
+    // The game arrived while its steps were open. Copying the disc of an installed game is another
+    // matter: there it's no news.
+    const bool arrived = m_installed[m_selected] && !m_disc_only && !copying;
     dl->AddRectFilled(ImVec2(0, 0), ImVec2(w, h), IM_COL32(4, 5, 9, 205));
-    const ImVec2 size(1560.f, 800.f);
+    const ImVec2 size(1640.f, 880.f);
     const ImVec2 a((w - size.x) * 0.5f, (h - size.y) * 0.5f), b(a.x + size.x, a.y + size.y);
     dl->AddRectFilled(a, b, IM_COL32(24, 28, 39, 255), 26.f);
     dl->AddRect(a, b, col(g.accent, 0.8f), 26.f, 0, 3.f);
 
-    const float qr_side = 400.f;
+    const float qr_side = 380.f;
     const float left = a.x + 60.f;
     const float text_w = size.x - 60.f * 3 - qr_side;
-    float y = a.y + 48.f;
+    float y = a.y + 44.f;
     draw_text(dl, ImVec2(left, y), 54.f, col(g.accent),
-              (std::string(installed ? "Installed: " : "Install ") + g.title).c_str());
-    y += 78.f;
+              (std::string(arrived       ? "Installed: "
+                           : m_disc_only ? "Copy your disc: "
+                                         : "Install ") +
+               g.title)
+                  .c_str());
+    y += 74.f;
 
-    if (installed) {
-      y = draw_text_wrapped(dl, ImVec2(left, y), 34.f, col(kGreen),
-                            "The game data has arrived. Press Cross to play.", text_w);
+    if (arrived) {
+      draw_text_wrapped(dl, ImVec2(left, y), 34.f, col(kGreen),
+                        "The game data has arrived. Press Cross to play.", text_w);
     } else {
-      y = draw_text_wrapped(dl, ImVec2(left, y), 29.f, col(kDim),
-                            std::string("The game itself isn't included. You build it once on a "
-                                        "Windows PC from your own PS2 copy of ") +
-                                g.title + ".",
+      y = draw_text_wrapped(dl, ImVec2(left, y), 27.f, col(kDim),
+                            m_disc_only ? "The game is already installed. You only need this to "
+                                          "build its data again."
+                                        : "The game itself isn't included. You build it once on a "
+                                          "Windows PC from your own PS2 disc.",
                             text_w);
-      y += 26.f;
+      y += 24.f;
       const std::string steps[] = {
+          std::string("Copy your ") + g.title +
+              " disc here. If your PC has a disc drive or you have an .iso, you can skip this.",
           "On your PC, go to the address under the code, or scan it. Download the Windows tools "
           "from the latest release and unzip them.",
           "On this PS4, turn on your homebrew enabler's FTP server. In GoldHEN it's under "
           "Settings > Server > FTP.",
-          std::string("On your PC, run opengoal-console-setup.exe and choose ") + g.title +
-              ". It reads your disc or .iso, builds the game and sends it to this PS4.",
+          std::string("On your PC, run opengoal-console-setup.exe, choose ") + g.title +
+              " and then Copied on the PS4. It builds the game and sends it here.",
       };
-      for (int i = 0; i < 3; i++) {
-        dl->AddCircleFilled(ImVec2(left + 22.f, y + 20.f), 22.f, col(g.accent, 0.22f));
+      for (int i = 0; i < 4; i++) {
+        dl->AddCircleFilled(ImVec2(left + 22.f, y + 19.f), 22.f, col(g.accent, 0.22f));
         const char num[2] = {char('1' + i), 0};
-        draw_text_centered(dl, left + 22.f, y + 4.f, 32.f, col(g.accent), num);
-        y = draw_text_wrapped(dl, ImVec2(left + 64.f, y), 31.f, col(kText), steps[i],
-                              text_w - 64.f) +
-            24.f;
+        draw_text_centered(dl, left + 22.f, y + 3.f, 32.f, col(g.accent), num);
+        y = draw_text_wrapped(dl, ImVec2(left + 64.f, y), 29.f, col(kText), steps[i],
+                              text_w - 64.f);
+        if (i == 0) {
+          y = draw_disc_box(dl, disc, ImVec2(left + 64.f, y + 14.f), text_w - 64.f);
+        }
+        y += 22.f;
       }
-      y = draw_text_wrapped(dl, ImVec2(left, y + 4.f), 29.f, col(kText),
-                            "This screen notices when the game arrives.", text_w);
       if (!g.tested) {
-        y = draw_text_wrapped(dl, ImVec2(left, y + 10.f), 26.f, col(kYellow, 0.9f),
-                              std::string("(DEV IN PROGRESS) ") + g.title + " may not start yet.",
-                              text_w);
+        draw_text_wrapped(dl, ImVec2(left, y), 26.f, col(kYellow, 0.9f),
+                          std::string("(DEV IN PROGRESS) ") + g.title + " may not start yet.",
+                          text_w);
       }
-      draw_text_wrapped(dl, ImVec2(left, b.y - 60.f), 22.f, col(kDim, 0.75f),
-                        "Waiting for " + m_missing[m_selected], text_w);
+      if (!m_disc_only) {
+        draw_text_wrapped(dl, ImVec2(left, b.y - 56.f), 22.f, col(kDim, 0.75f),
+                          "Waiting for " + m_missing[m_selected], text_w);
+      }
     }
 
     const float qx = b.x - 60.f - qr_side;
     if (m_have_qr) {
-      draw_qr(dl, m_qr, ImVec2(qx, a.y + 126.f), qr_side);
+      draw_qr(dl, m_qr, ImVec2(qx, a.y + 118.f), qr_side);
     }
-    draw_text_centered(dl, qx + qr_side * 0.5f, a.y + 126.f + qr_side + 18.f, 24.f, col(kDim),
+    draw_text_centered(dl, qx + qr_side * 0.5f, a.y + 118.f + qr_side + 18.f, 24.f, col(kDim),
                        kProjectUrlShort);
 
-    const char* label = "Back";
-    const float bx = b.x - 60.f - text_size(32.f, label).x;
-    draw_text(dl, ImVec2(bx, b.y - 68.f), 32.f, col(kText), label);
-    draw_circle(dl, ImVec2(bx - 28.f, b.y - 52.f), 16.f, col(kText));
-    if (installed) {
-      const char* play = "Play";
-      const float px = bx - 110.f - text_size(32.f, play).x;
-      draw_text(dl, ImVec2(px, b.y - 68.f), 32.f, col(kText), play);
-      draw_cross(dl, ImVec2(px - 28.f, b.y - 52.f), 16.f, col(kText));
+    // the buttons, from the right
+    float x = b.x - 60.f;
+    const float by = b.y - 68.f;
+    auto button = [&](const char* label, void (*icon)(ImDrawList*, ImVec2, float, ImU32)) {
+      x -= text_size(32.f, label).x;
+      draw_text(dl, ImVec2(x, by), 32.f, col(kText), label);
+      icon(dl, ImVec2(x - 28.f, by + 16.f), 16.f, col(kText));
+      x -= 90.f;
+    };
+    if (copying) {
+      button("Stop", draw_square);
+      return;
+    }
+    button("Back", draw_circle);
+    if (arrived) {
+      button("Play", draw_cross);
+    } else if (disc.disc_ready && disc.have_copy) {
+      button("Copy again", draw_triangle);
+    } else if (disc.disc_ready) {
+      button("Copy disc", draw_cross);
     }
   }
 
@@ -466,6 +619,8 @@ class Launcher {
   bool m_have_qr = false;
   int m_selected = 0;
   bool m_popup = false;
+  bool m_disc_only = false;  // the pop-up is for the disc of a game that is installed
+  Ps4DiscCopier m_disc;
   std::string m_chosen;
   float m_time = 0.f;
   float m_since_refresh = 0.f;
@@ -476,7 +631,8 @@ class Launcher {
 
 std::string ps4_run_launcher(const std::string& root,
                              const std::string& initial_game,
-                             bool show_install) {
+                             bool show_install,
+                             const DiscPaths& disc_paths) {
   SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
   if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {
     lg::error("launcher: SDL_Init failed: {}", SDL_GetError());
@@ -508,7 +664,7 @@ std::string ps4_run_launcher(const std::string& root,
   ImGui_ImplSDL3_InitForOpenGL(window, gl);
   ImGui_ImplOpenGL3_Init("#version 430 core");
 
-  Launcher launcher(root);
+  Launcher launcher(root, disc_paths);
   launcher.select_first(initial_game, show_install);
 
   std::vector<SDL_Gamepad*> pads;
@@ -551,6 +707,12 @@ std::string ps4_run_launcher(const std::string& root,
               break;
             case SDL_GAMEPAD_BUTTON_EAST:
               launcher.back();
+              break;
+            case SDL_GAMEPAD_BUTTON_NORTH:
+              launcher.disc();
+              break;
+            case SDL_GAMEPAD_BUTTON_WEST:
+              launcher.stop();
               break;
           }
           break;

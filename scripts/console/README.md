@@ -53,6 +53,17 @@ ninja -C build launcher_preview
 build/tools/console/launcher_preview/launcher_preview /tmp/opengoal right,cross
 ```
 
+The preview looks for the disc in `$OG_DISC_MOUNT` (a folder) and `$OG_DISC_DEVICE` (an `.iso`).
+
+### Disc copy
+
+Triangle in the launcher copies the PS2 disc in the PS4's drive to `/data/opengoal/<game>/disc`
+(`game/system/ps4/ps4_disc_copy.cpp`), for the setup app to build from. It reads the files the system
+mounts at `/mnt/disc`, or, when there are none, the ISO 9660 file system on `/dev/cd0`. If
+`/mnt/disc` isn't visible, it asks GoldHEN to let the app out of its sandbox while the pop-up is
+open. The copy is made in `disc.part` and renamed when complete. `diag/disc-copy.log` says what it
+found.
+
 ### Game data
 
 The console runtime loads game data compiled by the same source, so make it on a PC with this
@@ -64,7 +75,8 @@ The easy way is `opengoal-console-setup.exe` in that folder
 steps:
 
 1. **Make the game data** from a disc image (`.iso`, or drop it on the window) or from the game
-   disc in a drive (copied to `data/iso_data/<game>` first). It runs `extractor.exe -g <game> -e -d -c`
+   disc in a drive, or from the launcher's copy of the disc on the PS4 (both are copied to
+   `data/iso_data/<game>` first). It runs `extractor.exe -g <game> -e -d -c`
    next to it and shows its progress.
 2. **Connect to the PS4** over FTP: turn on your homebrew enabler's FTP server (GoldHEN:
    Settings > Server > FTP, port 2121) and enter the IP address it shows.

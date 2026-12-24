@@ -28,7 +28,7 @@ OpenGL through Mesa on the PS4's GPU.
 
 - A PS4 that can install homebrew PKGs (for example with GoldHEN)
 - A Windows PC, to build the game data once
-- An ISO of your own Jak and Daxter disc
+- Your own Jak and Daxter disc, or an ISO of it. The PS4's drive can read the disc if your PC has none.
 - A way to copy files to the PS4, such as an FTP server on the console
 
 ## Installing
@@ -49,10 +49,16 @@ Download `jak-ps4-windows-tools.zip` from the same release and unzip it into a n
 **The easy way:** run `opengoal-console-setup.exe` and choose the game. It walks through three
 steps:
 
-1. Make the game data from your disc image (`.iso`), or from the disc in a drive.
+1. Make the game data from your disc image (`.iso`), the disc in a drive, or a copy made on the PS4
+   (below).
 2. Connect to the PS4 over FTP. Turn on your homebrew enabler's FTP server (GoldHEN: Settings >
    Server > FTP) and enter the IP address it shows.
 3. Send the data to the console.
+
+**No disc drive in your PC?** Put the disc in the PS4, choose the game in the launcher, press
+Triangle and copy the disc. In `opengoal-console-setup.exe`, choose **Copied on the PS4** in step 1.
+The PS4 only copies the disc: building the game still needs the PC. When the game is installed, you
+can delete the copy (`/data/opengoal/<game>/disc`) to free the space.
 
 **By hand:** open PowerShell in that folder and run the extractor on your ISO:
 
@@ -96,9 +102,10 @@ Everything lives under `/data/opengoal`:
 | Path | What it is |
 |---|---|
 | `jak1/data/`, `jak2/data/`, `jak3/data/` | The game data you built from each disc |
+| `jak1/disc/`, `jak2/disc/`, `jak3/disc/` | A copy of the disc, if you made one in the launcher. It's safe to delete. |
 | `user/` | Settings and save games of all three games |
 | `shader-cache/` | Compiled shaders, so later launches stutter less. It's safe to delete. |
-| `diag/` | `boot-trace.log`, `crash.log` and `sync.log`. Attach these to bug reports. |
+| `diag/` | `boot-trace.log`, `crash.log`, `sync.log` and `disc-copy.log`. Attach these to bug reports. |
 | `gk-args.txt` | Optional launch arguments, such as `-g jak1 -- -boot`. With this file, that game starts without the launcher. |
 
 ## Building from source

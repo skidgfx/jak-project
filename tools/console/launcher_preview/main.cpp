@@ -4,12 +4,16 @@
 //
 // buttons is a comma-separated list pressed on a virtual controller, one a second, the way the
 // PS4's own controller reaches SDL (game/system/ps4/SDL_ps4video.c): left, right, stick-left,
-// stick-right, cross, circle, wait, or quit (close the app). With game, the launcher opens on that
-// game's install steps. Prints the choice, then makes a second window, GL context and controller
-// as the game does, to check the handover.
+// stick-right, cross, circle, triangle, square, wait, or quit (close the app). With game, the
+// launcher opens on that game's install steps. Prints the choice, then makes a second window, GL
+// context and controller as the game does, to check the handover.
+//
+// The disc is looked for in $OG_DISC_MOUNT (a folder with a disc's files, instead of /mnt/disc) and
+// $OG_DISC_DEVICE (an .iso file, instead of /dev/cd0).
 #include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -62,10 +66,12 @@ int main(int argc, char** argv) {
         e.type = SDL_EVENT_QUIT;
         SDL_PushEvent(&e);
       } else if (b != "wait") {
-        const int button = b == "left"    ? SDL_GAMEPAD_BUTTON_DPAD_LEFT
-                           : b == "right" ? SDL_GAMEPAD_BUTTON_DPAD_RIGHT
-                           : b == "cross" ? SDL_GAMEPAD_BUTTON_SOUTH
-                                          : SDL_GAMEPAD_BUTTON_EAST;
+        const int button = b == "left"       ? SDL_GAMEPAD_BUTTON_DPAD_LEFT
+                           : b == "right"    ? SDL_GAMEPAD_BUTTON_DPAD_RIGHT
+                           : b == "cross"    ? SDL_GAMEPAD_BUTTON_SOUTH
+                           : b == "triangle" ? SDL_GAMEPAD_BUTTON_NORTH
+                           : b == "square"   ? SDL_GAMEPAD_BUTTON_WEST
+                                             : SDL_GAMEPAD_BUTTON_EAST;
         SDL_SetJoystickVirtualButton(joystick, button, true);
         sleep(100);
         SDL_SetJoystickVirtualButton(joystick, button, false);
@@ -73,9 +79,16 @@ int main(int argc, char** argv) {
     }
   });
 
+  DiscPaths disc;
+  if (const char* mount = getenv("OG_DISC_MOUNT")) {
+    disc.mount = mount;
+  }
+  if (const char* device = getenv("OG_DISC_DEVICE")) {
+    disc.device = device;
+  }
   ps4_migrate_legacy_data(root);
   const std::string initial = argc > 3 ? argv[3] : "";
-  const std::string game = ps4_run_launcher(root, initial, !initial.empty());
+  const std::string game = ps4_run_launcher(root, initial, !initial.empty(), disc);
   stop = true;
   presser.join();
   if (game.empty()) {

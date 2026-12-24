@@ -219,9 +219,16 @@ std::string trim(std::string s) {
 // Settings
 // ---------------------------------------------------------------------------------------------
 
+// Where the disc comes from.
+enum class Source {
+  Image,    // an .iso file
+  Drive,    // a disc drive of this PC
+  Console,  // the copy that the PS4's launcher made
+};
+
 struct Settings {
   std::string game = "jak1";
-  bool use_drive = false;  // read from a disc drive instead of an .iso
+  Source source = Source::Image;
   std::string iso_path;
   std::string console_ip;
   int console_port = kDefaultFtpPort;
@@ -251,7 +258,10 @@ Settings load_settings() {
           s.game = game;
         }
       }
-      s.use_drive = j.value("use_drive", s.use_drive);
+      const std::string source = j.value("source", j.value("use_drive", false) ? "drive" : "image");
+      s.source = source == "console" ? Source::Console
+                 : source == "drive" ? Source::Drive
+                                     : Source::Image;
       s.iso_path = j.value("iso_path", s.iso_path);
       s.console_ip = j.value("console_ip", s.console_ip);
       s.console_port = j.value("console_port", s.console_port);
@@ -267,7 +277,9 @@ void save_settings(const Settings& s) {
   try {
     nlohmann::json j;
     j["game"] = s.game;
-    j["use_drive"] = s.use_drive;
+    j["source"] = s.source == Source::Console ? "console"
+                  : s.source == Source::Drive ? "drive"
+                                              : "image";
     j["iso_path"] = s.iso_path;
     j["console_ip"] = s.console_ip;
     j["console_port"] = s.console_port;
@@ -487,6 +499,108 @@ bool copy_disc(const fs::path& from,
   return !cancel;
 }
 
+// The same from the copy that the PS4's launcher made of the disc in its own drive
+// (game/system/ps4/ps4_disc_copy.h), over FTP.
+bool copy_console_disc(const std::string& ip,
+                       int port,
+                       const std::string& game,
+                       const fs::path& to,
+                       std::atomic<uint64_t>& done,
+                       std::atomic<uint64_t>& total,
+                       std::atomic<bool>& cancel,
+                       std::string& err) {
+  const std::string remote_root = std::string(kConsoleRoot) + "/" + game + "/disc";
+  total = 0;
+  done = 0;
+  FtpClient ftp;
+  if (!ftp.connect(ip, port)) {
+    err = ftp.error();
+    return false;
+  }
+  if (!ftp.dir_exists(remote_root)) {
+    err = "The PS4 has no copy of the " + game_title(game) +
+          " disc. In the launcher on your PS4, choose the game, press Triangle and copy the disc "
+          "first.";
+    return false;
+  }
+  struct RemoteFile {
+    std::string rel;
+    uint64_t size;
+  };
+  std::vector<RemoteFile> files;
+  std::vector<std::string> dirs = {""};
+  for (size_t i = 0; i < dirs.size() && !cancel; i++) {
+    const std::string dir = dirs[i];  // "" or "DGO/"
+    std::vector<FtpEntry> entries;
+    if (!ftp.list(remote_root + (dir.empty() ? "" : "/" + dir.substr(0, dir.size() - 1)),
+                  entries)) {
+      err = ftp.error();
+      return false;
+    }
+    for (const auto& e : entries) {
+      // names come from the network: none may lead out of the folder
+      if (e.name.empty() || e.name == "." || e.name == ".." ||
+          e.name.find_first_of("/\\:") != std::string::npos) {
+        continue;
+      }
+      if (e.is_dir) {
+        if (std::count(dir.begin(), dir.end(), '/') < 8) {
+          dirs.push_back(dir + e.name + "/");
+        }
+      } else {
+        files.push_back({dir + e.name, e.size});
+        total += e.size;
+      }
+    }
+  }
+  if (cancel) {
+    return false;
+  }
+  if (files.empty()) {
+    err = "The copy of the disc on the PS4 is empty. Copy the disc again in the launcher.";
+    return false;
+  }
+  std::error_code ec;
+  const auto space = fs::space(to.parent_path().parent_path(), ec);
+  if (!ec && space.available < total) {
+    err = "This PC's drive needs " + format_bytes((double)total.load()) +
+          " of free space for the copy of the disc.";
+    return false;
+  }
+  fs::remove_all(to, ec);
+  uint64_t before = 0;
+  for (const auto& f : files) {
+    const fs::path dst = to / utf8_to_path(f.rel);
+    fs::create_directories(dst.parent_path(), ec);
+    bool ok = false;
+    for (int attempt = 0; attempt < 3 && !ok && !cancel; attempt++) {
+      if (attempt > 0) {
+        g_log.add("Retrying " + f.rel + "...", LogLevel::Warn);
+        std::this_thread::sleep_for(std::chrono::seconds(2));
+        if (!ftp.connected() && !ftp.connect(ip, port)) {
+          continue;
+        }
+      }
+      ok = ftp.download(remote_root + "/" + f.rel, dst, [&](uint64_t n) {
+        done = before + n;
+        return !cancel.load();
+      });
+      // a connection that drops can look like the end of the file
+      ok = ok && fs::file_size(dst, ec) == f.size && !ec;
+    }
+    if (cancel) {
+      return false;
+    }
+    if (!ok) {
+      err = "Couldn't get " + f.rel + " from the PS4. " + ftp.error();
+      return false;
+    }
+    before += f.size;
+    done = before;
+  }
+  return true;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Extraction (runs the extractor)
 // ---------------------------------------------------------------------------------------------
@@ -554,7 +668,7 @@ struct Extraction {
   SharedString result;
   SharedString wrong_game;  // the game this disc is for, when it isn't the chosen one
   std::chrono::steady_clock::time_point started;
-  // disc drive input: copied first on this thread, then the extractor runs on the copy
+  // a disc drive or the PS4: copied first on this thread, then the extractor runs on the copy
   std::thread copy_thread;
   std::atomic<bool> copy_running{false};
   std::atomic<bool> copy_ok{false};
@@ -1452,9 +1566,17 @@ struct App {
     if (!check_extractor()) {
       return;
     }
-    if (settings.use_drive) {
+    if (settings.source != Source::Image) {
+      const bool from_console = settings.source == Source::Console;
       DiscDrive drive;
-      {
+      if (from_console) {
+        if (!ip_valid()) {
+          extraction.result.set("Enter your PS4's IP address in step 2 first.");
+          extraction.stage = ExtractStage::Failed;
+          return;
+        }
+        drive.label = "the copy on the PS4";
+      } else {
         std::lock_guard<std::mutex> lock(drives_mutex);
         if (drives.empty()) {
           extraction.result.set("Put the game disc in the drive first.");
@@ -1471,19 +1593,25 @@ struct App {
       extraction.copy_error.set("");
       extraction.stage = ExtractStage::CopyingDisc;
       extraction.last_line.set("Reading " + drive.label);
-      g_log.add("Copying the disc in " + drive.label + " to " + path_to_utf8(extraction.copy_dest));
+      g_log.add("Copying the disc from " + drive.label + " to " +
+                path_to_utf8(extraction.copy_dest));
       if (extraction.copy_thread.joinable()) {
         extraction.copy_thread.join();
       }
       extraction.copy_running = true;
-      extraction.copy_thread = std::thread([this, root = drive.root]() {
-        std::string err;
-        const bool ok = copy_disc(root, extraction.copy_dest, extraction.copy_done,
-                                  extraction.copy_total, extraction.cancel_requested, err);
-        extraction.copy_error.set(err);
-        extraction.copy_ok = ok;
-        extraction.copy_running = false;
-      });
+      extraction.copy_thread =
+          std::thread([this, from_console, root = drive.root, ip = trim(settings.console_ip),
+                       port = settings.console_port, game = settings.game]() {
+            std::string err;
+            extraction.copy_ok =
+                from_console
+                    ? copy_console_disc(ip, port, game, extraction.copy_dest, extraction.copy_done,
+                                        extraction.copy_total, extraction.cancel_requested, err)
+                    : copy_disc(root, extraction.copy_dest, extraction.copy_done,
+                                extraction.copy_total, extraction.cancel_requested, err);
+            extraction.copy_error.set(err);
+            extraction.copy_running = false;
+          });
       return;
     }
     std::error_code ec;
@@ -1658,24 +1786,34 @@ struct App {
     const float sc = ImGui::GetStyle().FontScaleDpi;
 
     ImGui::BeginDisabled(running);
-    // source: an .iso file or the disc in a drive
     {
-      const float seg_w = 170 * sc;
-      for (int i = 0; i < 2; i++) {
-        if (i) {
+      struct Choice {
+        Source source;
+        const char* label;
+      };
+      for (const auto& c :
+           {Choice{Source::Image, "Disc image (.iso)"}, Choice{Source::Drive, "Disc drive"},
+            Choice{Source::Console, "Copied on the PS4"}}) {
+        if (c.source != Source::Image) {
           ImGui::SameLine(0, 4 * sc);
         }
-        if (segment_button(i == 0 ? "Disc image (.iso)" : "Disc drive",
-                           settings.use_drive == (i == 1), seg_w)) {
-          settings.use_drive = i == 1;
-          drive_scan_now = settings.use_drive;
+        if (segment_button(c.label, settings.source == c.source, 170 * sc)) {
+          settings.source = c.source;
+          drive_scan_now = c.source == Source::Drive;
         }
       }
     }
     const float browse_w = 110 * sc;
     const float make_w = 170 * sc;
     bool have_source = false;
-    if (settings.use_drive) {
+    if (settings.source == Source::Console) {
+      have_source = ip_valid();
+      std::string from = have_source ? "The disc copied on the PS4 at " + trim(settings.console_ip)
+                                     : "Enter your PS4's IP address in step 2 first";
+      ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - make_w -
+                              ImGui::GetStyle().ItemSpacing.x);
+      ImGui::InputText("##console_disc", &from, ImGuiInputTextFlags_ReadOnly);
+    } else if (settings.source == Source::Drive) {
       std::vector<DiscDrive> list;
       {
         std::lock_guard<std::mutex> lock(drives_mutex);
@@ -1760,7 +1898,11 @@ struct App {
       colored_wrapped(kGreen, msg);
     } else {
       hint(
-          settings.use_drive
+          settings.source == Source::Console
+              ? "For a PC without a disc drive. On your PS4, choose the game in the launcher, "
+                "press "
+                "Triangle and copy the disc. This gets that copy over FTP and builds the game."
+          : settings.source == Source::Drive
               ? "The disc is copied to this PC first (a few minutes), then built. Building takes "
                 "around 10 to 30 minutes the first time, depending on your PC."
               : "This runs the extractor next to this app. The first time takes around 10 to 30 "
@@ -2039,7 +2181,7 @@ struct App {
 
     // Save settings when they change (not while typing every frame: compare first).
     if (settings.game != saved_settings.game || settings.iso_path != saved_settings.iso_path ||
-        settings.use_drive != saved_settings.use_drive ||
+        settings.source != saved_settings.source ||
         settings.console_ip != saved_settings.console_ip ||
         settings.console_port != saved_settings.console_port ||
         settings.send_everything != saved_settings.send_everything ||
@@ -2133,7 +2275,7 @@ int main(int argc, char** argv) {
       }
       if (e.type == SDL_EVENT_DROP_FILE && e.drop.data && !app->extracting()) {
         app->settings.iso_path = e.drop.data;
-        app->settings.use_drive = false;
+        app->settings.source = Source::Image;
       }
     }
     if (SDL_GetWindowFlags(window) & SDL_WINDOW_MINIMIZED) {
