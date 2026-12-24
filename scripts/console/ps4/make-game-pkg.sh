@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Packs the PS4 build of gk into "Jak I" PKG.
+# Packs the PS4 build of gk into the "Jak" PKG.
 #
 #   scripts/console/ps4/make-game-pkg.sh <build-dir> <icon0.png, 512x512> <version XX.YY> <out-dir>
 #
@@ -14,4 +14,4 @@ mkdir -p "$STAGE/sce_sys"
 cp "$BUILD/game/gk_eboot/eboot.bin" "$STAGE/"
 cp "$ICON" "$STAGE/sce_sys/icon0.png"
 cp "$OPENORBIS"/sce_module/*.prx "$STAGE/sce_module/" 2>/dev/null || true
-bash "$PS4_KIT/scripts/make-pkg.sh" "$STAGE" OGPT00003 "Jak I" "$VERSION" OGJAK1 "$OUT"
+bash "$PS4_KIT/scripts/make-pkg.sh" "$STAGE" OGPT00003 "Jak" "$VERSION" OGJAK1 "$OUT"

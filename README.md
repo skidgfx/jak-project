@@ -1,8 +1,9 @@
-# Jak I for PS4
+# Jak for PS4
 
-A native PlayStation 4 port of **Jak and Daxter: The Precursor Legacy**, built on
+A native PlayStation 4 port of **Jak and Daxter: The Precursor Legacy**, with a launcher for all
+three Jak games (Jak II and Jak 3 are in progress), built on
 [OpenGOAL](https://github.com/open-goal/jak-project). It's not an emulator: OpenGOAL decompiled
-the original PS2 game's code and recompiles it for x86-64, and the PS4 runs it directly, with
+the original PS2 games' code and recompiles it for x86-64, and the PS4 runs it directly, with
 OpenGL through Mesa on the PS4's GPU.
 
 > [!WARNING]
@@ -34,7 +35,7 @@ OpenGL through Mesa on the PS4's GPU.
 
 ### 1. Install the PKG
 
-Download `IV0000-OGPT00003_00-OGJAK10000000000.pkg` (Jak I) from this repository's
+Download `IV0000-OGPT00003_00-OGJAK10000000000.pkg` (Jak) from this repository's
 [releases](https://github.com/skidgfx/jak-project/releases) and install it on your PS4 like any
 other homebrew package.
 
@@ -43,7 +44,7 @@ game that isn't there explains the next steps, with a QR code to this page.
 
 ### 2. Make the game data and send it to the PS4
 
-Download `jak-i-ps4-windows-tools.zip` from the same release and unzip it into a new folder.
+Download `jak-ps4-windows-tools.zip` from the same release and unzip it into a new folder.
 
 **The easy way:** run `opengoal-console-setup.exe` and choose the game. It walks through three
 steps:

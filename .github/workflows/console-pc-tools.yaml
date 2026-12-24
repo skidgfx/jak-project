@@ -76,5 +76,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           # tools only: no game data is made or included here (players build it from their disc)
-          cd bundle && 7z a ../jak-i-ps4-windows-tools.zip . > /dev/null && cd ..
-          gh release upload "${{ github.event.release.tag_name }}" jak-i-ps4-windows-tools.zip --clobber
+          cd bundle && 7z a ../jak-ps4-windows-tools.zip . > /dev/null && cd ..
+          gh release upload "${{ github.event.release.tag_name }}" jak-ps4-windows-tools.zip --clobber
