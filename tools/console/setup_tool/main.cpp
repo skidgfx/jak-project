@@ -1637,7 +1637,7 @@ struct App {
     }
     ImGui::EndDisabled();
     if (settings.game != "jak1") {
-      hint((game_title(settings.game) + " hasn't been tested on the PS4 yet, so it may not start.")
+      hint(("(DEV IN PROGRESS) " + game_title(settings.game) + " may not start on the PS4 yet.")
                .c_str());
     }
   }

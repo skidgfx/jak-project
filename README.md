@@ -20,7 +20,7 @@ OpenGL through Mesa on the PS4's GPU.
 | | |
 |---|---|
 | Jak 1 | Playable, in testing: graphics, sound and controller work |
-| Jak II, Jak 3 | Can be installed and started from the launcher, but not tested on a PS4 yet |
+| Jak II, Jak 3 | Dev in progress: they can be installed from the launcher, but may not start yet |
 | PS5, PS Vita | Planned |
 
 ## What you need

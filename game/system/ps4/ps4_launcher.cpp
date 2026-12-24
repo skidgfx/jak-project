@@ -349,7 +349,7 @@ class Launcher {
     dl->AddCircleFilled(ImVec2(cx - sw * 0.5f - 10.f, y + 14.f), 7.f, col(status_color));
     draw_text(dl, ImVec2(cx - sw * 0.5f + 8.f, y), 28.f, col(status_color), status);
     if (!g.tested) {
-      draw_text_centered(dl, cx, y + 36.f, 24.f, col(kYellow, 0.85f), "Not tested on PS4 yet");
+      draw_text_centered(dl, cx, y + 36.f, 24.f, col(kYellow, 0.85f), "(DEV IN PROGRESS)");
     }
 
     // the button: filled when this card is selected
@@ -431,10 +431,9 @@ class Launcher {
       y = draw_text_wrapped(dl, ImVec2(left, y + 4.f), 29.f, col(kText),
                             "This screen notices when the game arrives.", text_w);
       if (!g.tested) {
-        y = draw_text_wrapped(
-            dl, ImVec2(left, y + 10.f), 26.f, col(kYellow, 0.9f),
-            std::string(g.title) + " hasn't been tested on the PS4 yet, so it may not start.",
-            text_w);
+        y = draw_text_wrapped(dl, ImVec2(left, y + 10.f), 26.f, col(kYellow, 0.9f),
+                              std::string("(DEV IN PROGRESS) ") + g.title + " may not start yet.",
+                              text_w);
       }
       draw_text_wrapped(dl, ImVec2(left, b.y - 60.f), 22.f, col(kDim, 0.75f),
                         "Waiting for " + m_missing[m_selected], text_w);
