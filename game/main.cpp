@@ -5,6 +5,7 @@
 
 #define STBI_WINDOWS_UTF8
 
+#include <algorithm>
 #include <fstream>
 #include <string>
 
@@ -224,6 +225,11 @@ int main(int argc, char** argv) {
       game_name = ps4_run_launcher(root, console_launcher ? "" : game_name, !console_launcher);
       if (game_name.empty()) {
         return 0;
+      }
+      // Jak II and Jak 3 default to reading a DVD, which stops them at boot. Jak 1 doesn't.
+      if (game_name != "jak1" &&
+          std::find(game_args.begin(), game_args.end(), "-fakeiso") == game_args.end()) {
+        game_args.push_back("-fakeiso");
       }
     }
     project_path_override = ps4_game_data_dir(root, game_name);
