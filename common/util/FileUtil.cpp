@@ -242,6 +242,11 @@ bool setup_project_path(std::optional<fs::path> project_path_override, bool skip
   return false;
 }
 
+void reset_project_path() {
+  g_file_path_info.path_to_data_folder.clear();
+  g_file_path_info.initialized = false;
+}
+
 void override_user_config_dir(fs::path user_config_dir_override,
                               bool use_overridden_config_dir_for_saves) {
   g_file_path_info.user_config_dir_override = user_config_dir_override;

@@ -104,6 +104,8 @@ class Compiler {
                      std::vector<std::pair<std::string, replxx::Replxx::Color>> const& user_data);
   bool knows_object_file(const std::string& name);
   MakeSystem& make_system() { return m_make; }
+  // Debug info of every compiled function is kept for the debugger. Off, a build needs less memory.
+  void set_keep_debug_info(bool keep) { m_keep_debug_info = keep; }
   std::vector<symbol_info::SymbolInfo*> lookup_symbol_info_by_file(
       const std::string& file_path) const;
   std::vector<symbol_info::SymbolInfo*> lookup_symbol_info_by_prefix(
@@ -133,6 +135,7 @@ class Compiler {
   MakeSystem m_make;
   std::unique_ptr<REPL::Wrapper> m_repl;
   CompilerSettings m_settings;
+  bool m_keep_debug_info = true;
   bool m_throw_on_define_extern_redefinition = false;  // TODO - move to settings
 
   // State Tracking

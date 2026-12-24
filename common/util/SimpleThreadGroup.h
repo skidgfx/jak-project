@@ -22,7 +22,12 @@ class SimpleThreadGroup {
   void run(const std::function<void(int)>& func, int num_runs);
   void join();
 
+  // The most threads any group uses. 0, the default: as many as the CPU has. The PS4's C library
+  // can't tell how many that is, and each one needs memory.
+  static void set_max_workers(int count);
+
  private:
+  static int max_workers();
   bool m_joined = true;
   std::vector<std::thread> m_threads;
   std::function<void(int)> m_func;

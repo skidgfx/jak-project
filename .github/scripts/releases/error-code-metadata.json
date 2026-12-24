@@ -31,5 +31,8 @@
   },
   "4041": {
     "msg": "Extraction Failed: Provided game data file was corrupt or has unexpected size"
+  },
+  "4051": {
+    "msg": "Compilation Failed: An error occurred"
   }
 }

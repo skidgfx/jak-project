@@ -164,6 +164,19 @@ int main(int argc, char** argv) {
     while (args_file >> word) {
       console_args.push_back(word);
     }
+#ifdef OG_PLATFORM_PS4
+    // The launcher built a game and started the app again to run it (ps4_launcher.cpp).
+    const std::string next_path = std::string(OG_CONSOLE_DATA_ROOT) + "/start-next.txt";
+    std::string next_game;
+    std::ifstream(next_path) >> next_game;
+    remove(next_path.c_str());
+    if (console_args.size() == 1 && ps4_game_installed(OG_CONSOLE_DATA_ROOT, next_game)) {
+      console_args.insert(console_args.end(), {"-g", next_game, "--", "-boot"});
+      if (next_game != "jak1") {
+        console_args.push_back("-fakeiso");  // see below
+      }
+    }
+#endif
     if (console_args.size() == 1) {
       console_args.insert(console_args.end(), {"-g", "jak1", "--", "-boot"});
       console_launcher = true;

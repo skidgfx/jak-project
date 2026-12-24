@@ -42,7 +42,19 @@ other homebrew package.
 It opens on a launcher with all three games and shows which ones are installed. **Install** on a
 game that isn't there explains the next steps, with a QR code to this page.
 
-### 2. Make the game data and send it to the PS4
+### 2. Make the game data
+
+#### Jak 1: on the PS4 itself (new, not tested much yet)
+
+No PC is needed. Choose Jak and Daxter in the launcher, press Cross and follow the steps: put your
+disc in and copy it, then press Cross again to build the game. Leave the PS4 on and the launcher open
+until it says that the game is built. It needs about 4 GB of free space, of which the copy of the disc
+(`/data/opengoal/jak1/disc`) is 1.5 GB that you can delete afterwards.
+
+If it fails, the launcher says why, and `/data/opengoal/diag/build.log` has the details. You can
+always use a PC instead.
+
+#### All three games: on a Windows PC
 
 Download `jak-ps4-windows-tools.zip` from the same release and unzip it into a new folder.
 
@@ -57,7 +69,7 @@ steps:
 
 **No disc drive in your PC?** Put the disc in the PS4, choose the game in the launcher, press
 Triangle and copy the disc. In `opengoal-console-setup.exe`, choose **Copied on the PS4** in step 1.
-The PS4 only copies the disc: building the game still needs the PC. When the game is installed, you
+For Jak II and Jak 3 the PS4 only copies the disc: building them still needs the PC. When the game is installed, you
 can delete the copy (`/data/opengoal/<game>/disc`) to free the space.
 
 **By hand:** open PowerShell in that folder and run the extractor on your ISO:
@@ -77,7 +89,8 @@ folder by itself the first time it starts. Your saves stay where they are.
 
 The game data must be made with the tools from the same release as the PKG, not with a regular
 OpenGOAL PC release, because the PS4 build includes changes that are compiled into the data. When
-you update, make the data again and replace that game's `data/out` folder on the PS4.
+you update, make the data again and replace that game's `data/out` folder on the PS4. For Jak 1, the
+launcher can do that from the copy of the disc: press Triangle on the game.
 
 ## Controls
 
@@ -105,7 +118,7 @@ Everything lives under `/data/opengoal`:
 | `jak1/disc/`, `jak2/disc/`, `jak3/disc/` | A copy of the disc, if you made one in the launcher. It's safe to delete. |
 | `user/` | Settings and save games of all three games |
 | `shader-cache/` | Compiled shaders, so later launches stutter less. It's safe to delete. |
-| `diag/` | `boot-trace.log`, `crash.log`, `sync.log` and `disc-copy.log`. Attach these to bug reports. |
+| `diag/` | `boot-trace.log`, `crash.log`, `sync.log`, `disc-copy.log` and `build.log`. Attach these to bug reports. |
 | `gk-args.txt` | Optional launch arguments, such as `-g jak1 -- -boot`. With this file, that game starts without the launcher. |
 
 ## Building from source

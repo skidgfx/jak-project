@@ -12,6 +12,7 @@
 #include "common/common_types.h"
 #include "common/log/log.h"
 
+#include "ps4_game_builder.h"
 #include "ps4_game_data.h"
 
 #include "third-party/SDL/include/SDL3/SDL.h"
@@ -20,6 +21,13 @@
 #include "third-party/imgui/imgui_impl_opengl3.h"
 #include "third-party/imgui/imgui_impl_sdl3.h"
 #include "third-party/qrcodegen/qrcodegen.h"
+
+#ifdef OG_PLATFORM_PS4
+extern "C" {
+int sceSystemServiceLoadExec(const char* path, char* const argv[]);
+void sceSystemServicePowerTick(void);
+}
+#endif
 
 namespace {
 
@@ -222,8 +230,8 @@ void draw_emblem(ImDrawList* dl, const GameInfo& g, ImVec2 min, ImVec2 max, floa
 
 class Launcher {
  public:
-  Launcher(const std::string& root, const DiscPaths& disc_paths)
-      : m_root(root), m_disc(root, disc_paths) {
+  Launcher(const std::string& root, const DiscPaths& disc_paths, const std::string& tools)
+      : m_root(root), m_disc(root, disc_paths), m_builder(root, tools) {
     m_qr.resize(qrcodegen_BUFFER_LEN_MAX);
     std::vector<uint8_t> temp(qrcodegen_BUFFER_LEN_MAX);
     m_have_qr = qrcodegen_encodeText(kProjectUrl, temp.data(), m_qr.data(), qrcodegen_Ecc_MEDIUM,
@@ -256,19 +264,25 @@ class Launcher {
     }
   }
 
-  // Cross: play, or open the install steps and then copy the disc.
+  // Cross: play, or open the install steps, then copy the disc and build the game from the copy.
   void confirm() {
-    if (!m_chosen.empty() || m_disc.copying()) {
+    if (!m_chosen.empty() || busy()) {
       return;
     }
     refresh();
-    if (m_popup && (m_disc_only || !m_installed[m_selected])) {
+    if (m_popup && !just_installed()) {
       if (!m_disc.status().have_copy) {
         m_disc.start_copy();
+      } else if (can_build()) {
+        m_disc.unwatch();
+        m_built_game = selected_name();
+        m_build_crashed = false;
+        m_was_building = true;
+        m_builder.start(m_built_game);
       }
     } else if (m_installed[m_selected]) {
       back();
-      m_chosen = kGames[m_selected].name;
+      m_chosen = selected_name();
     } else {
       open_popup(false);
     }
@@ -276,7 +290,7 @@ class Launcher {
 
   // Triangle: the disc of any game, also one that is installed. With a copy there, copy it again.
   void disc() {
-    if (!m_chosen.empty()) {
+    if (!m_chosen.empty() || busy()) {
       return;
     }
     if (!m_popup) {
@@ -286,15 +300,26 @@ class Launcher {
     }
   }
 
-  void stop() { m_disc.stop_copy(); }
+  void stop() {
+    m_disc.stop_copy();
+    if (m_builder.running()) {
+      m_builder.stop();
+      m_stopping = true;
+    }
+  }
 
-  // Circle. A running copy has to be stopped first, so that a stray press can't lose it.
+  // Circle. A running copy or build has to be stopped first, so that a stray press can't lose it.
   void back() {
-    if (m_popup && !m_disc.copying()) {
+    if (m_popup && !busy()) {
       m_popup = false;
       m_disc.unwatch();
     }
   }
+
+  // Copying or building: the PS4 shouldn't turn itself off.
+  bool busy() const { return m_disc.copying() || m_builder.running(); }
+  // The app has to start again before it runs a game.
+  bool needs_restart() const { return m_builder.used(); }
 
   const std::string& chosen() const { return m_chosen; }
 
@@ -306,6 +331,13 @@ class Launcher {
     if (m_since_refresh > 2.f) {
       m_since_refresh = 0.f;
       refresh();
+    }
+    if (m_was_building && !m_builder.running()) {
+      m_was_building = m_stopping = false;
+      refresh();
+      if (m_popup && !just_installed()) {
+        m_disc.watch(selected_name());  // for another try
+      }
     }
     for (size_t i = 0; i < kGames.size(); i++) {
       const float target = (int)i == m_selected ? 1.f : 0.f;
@@ -411,10 +443,25 @@ class Launcher {
                 2.f + 2.f * f);
   }
 
+  std::string selected_name() const { return kGames[m_selected].name; }
+  bool can_build() const { return m_builder.can_build(selected_name()); }
+  // How the build of the game on screen is going, if there was one.
+  BuildStatus build_status() const {
+    return m_built_game == selected_name() ? m_builder.status() : BuildStatus{};
+  }
+  // The game that the pop-up is about is there now, from here or from the PC. In the pop-up for the
+  // disc of an installed game that's only news after a build.
+  bool just_installed() const {
+    return !busy() && m_installed[m_selected] &&
+           (!m_disc_only || build_status().state == BuildState::Done);
+  }
+
   void open_popup(bool disc_only) {
     m_popup = true;
     m_disc_only = disc_only;
-    m_disc.watch(kGames[m_selected].name);
+    m_built_game.clear();
+    m_build_crashed = m_builder.take_crashed(selected_name());
+    m_disc.watch(selected_name());
   }
 
   void draw_hints(ImDrawList* dl) {
@@ -493,19 +540,89 @@ class Launcher {
         break;
       }
     }
+    const float part = disc.state != DiscState::Copying ? kNoBar
+                       : disc.bytes_total ? float(double(disc.bytes_done) / disc.bytes_total)
+                                          : 0.f;
+    return draw_box(dl, at, width, text, color, part);
+  }
+
+  // The same for the build.
+  float draw_build_box(ImDrawList* dl, const BuildStatus& build, ImVec2 at, float width) {
+    std::string text;
+    ImVec4 color = kText;
+    float part = kNoBar;
+    switch (build.state) {
+      case BuildState::Idle:
+        if (m_build_crashed) {
+          text = "The last build closed the app. " + m_root +
+                 "/diag/build.log says how far it got. Press Cross to try again.";
+          color = kYellow;
+        } else {
+          text = "Ready to build. Press Cross to start.";
+          color = kGreen;
+        }
+        break;
+      case BuildState::Running: {
+        char line[160];
+        const int seconds = (int)build.seconds;
+        if (m_stopping) {
+          snprintf(line, sizeof(line), "Stopping...");
+        } else if (build.step == 0) {
+          snprintf(line, sizeof(line), "Starting...");
+        } else if (build.total > 0) {
+          snprintf(line, sizeof(line), "Step %d of %d: %s, %d of %d (%d:%02d)", build.step,
+                   Ps4GameBuilder::kSteps, build.step_name.c_str(), build.done, build.total,
+                   seconds / 60, seconds % 60);
+        } else {
+          snprintf(line, sizeof(line), "Step %d of %d: %s (%d:%02d)", build.step,
+                   Ps4GameBuilder::kSteps, build.step_name.c_str(), seconds / 60, seconds % 60);
+        }
+        text = line;
+        part = build.total > 0 ? float(build.done) / build.total : kMovingBar;
+        break;
+      }
+      case BuildState::Done:
+        text = "The game is built.";
+        color = kGreen;
+        break;
+      case BuildState::Stopped:
+        text = "Stopped. Press Cross to start again.";
+        color = kYellow;
+        break;
+      case BuildState::Failed:
+        text = build.message + " The details are in " + m_root + "/diag/build.log.";
+        color = kYellow;
+        break;
+    }
+    return draw_box(dl, at, width, text, color, part);
+  }
+
+  // part is how much of the bar is filled, from 0 to 1.
+  static constexpr float kNoBar = -1.f;
+  static constexpr float kMovingBar = -2.f;  // busy, but it isn't known for how long
+  float draw_box(ImDrawList* dl,
+                 ImVec2 at,
+                 float width,
+                 const std::string& text,
+                 const ImVec4& color,
+                 float part) {
+    const GameInfo& g = kGames[m_selected];
     const float pad = 20.f, size = 29.f;
-    const bool copying = disc.state == DiscState::Copying;
+    const bool bar = part != kNoBar;
     const float text_h = text_size(size, text.c_str(), width - 2 * pad).y;
-    const float height = text_h + 2 * pad + (copying ? 26.f : 0.f);
+    const float height = text_h + 2 * pad + (bar ? 26.f : 0.f);
     dl->AddRectFilled(at, ImVec2(at.x + width, at.y + height), IM_COL32(14, 17, 25, 255), 12.f);
     dl->AddRect(at, ImVec2(at.x + width, at.y + height), col(color, 0.45f), 12.f, 0, 2.f);
     draw_text_wrapped(dl, ImVec2(at.x + pad, at.y + pad), size, col(color), text, width - 2 * pad);
-    if (copying) {
+    if (bar) {
       const ImVec2 a(at.x + pad, at.y + pad + text_h + 14.f);
       const ImVec2 b(at.x + width - pad, a.y + 12.f);
-      const float part = disc.bytes_total ? float(double(disc.bytes_done) / disc.bytes_total) : 0.f;
       dl->AddRectFilled(a, b, col(g.accent, 0.2f), 6.f);
-      if (part > 0.f) {
+      if (part == kMovingBar) {
+        const float w = (b.x - a.x) * 0.2f;
+        const float x = a.x + (b.x - a.x - w) * (0.5f - 0.5f * cosf(m_time * 1.5f));
+        dl->AddRectFilled(ImVec2(x, a.y), ImVec2(x + w, b.y), col(g.accent), 6.f);
+      } else if (part > 0.f) {
         dl->AddRectFilled(a, ImVec2(a.x + std::max(12.f, (b.x - a.x) * part), b.y), col(g.accent),
                           6.f);
       }
@@ -517,9 +634,10 @@ class Launcher {
     const GameInfo& g = kGames[m_selected];
     const DiscStatus disc = m_disc.status();
     const bool copying = disc.state == DiscState::Copying;
-    // The game arrived while its steps were open. Copying the disc of an installed game is another
-    // matter: there it's no news.
-    const bool arrived = m_installed[m_selected] && !m_disc_only && !copying;
+    const BuildStatus build = build_status();
+    const bool building = build.state == BuildState::Running;
+    const bool builds_here = can_build();
+    const bool arrived = just_installed();
     dl->AddRectFilled(ImVec2(0, 0), ImVec2(w, h), IM_COL32(4, 5, 9, 205));
     const ImVec2 size(1640.f, 880.f);
     const ImVec2 a((w - size.x) * 0.5f, (h - size.y) * 0.5f), b(a.x + size.x, a.y + size.y);
@@ -540,16 +658,25 @@ class Launcher {
 
     if (arrived) {
       draw_text_wrapped(dl, ImVec2(left, y), 34.f, col(kGreen),
-                        "The game data has arrived. Press Cross to play.", text_w);
+                        build.state == BuildState::Done
+                            ? "The game is built. Press Cross to play."
+                            : "The game data has arrived. Press Cross to play.",
+                        text_w);
     } else {
       y = draw_text_wrapped(dl, ImVec2(left, y), 27.f, col(kDim),
-                            m_disc_only ? "The game is already installed. You only need this to "
-                                          "build its data again."
-                                        : "The game itself isn't included. You build it once on a "
-                                          "Windows PC from your own PS2 disc.",
+                            m_disc_only   ? "The game is already installed. You only need this to "
+                                            "build its data again."
+                            : builds_here ? "The game itself isn't included. You build it once "
+                                            "from your own PS2 disc."
+                                          : "The game itself isn't included. You build it once on "
+                                            "a Windows PC from your own PS2 disc.",
                             text_w);
       y += 24.f;
-      const std::string steps[] = {
+      const std::vector<std::string> steps_here = {
+          std::string("Copy your ") + g.title + " disc to this PS4.",
+          "Build the game from the copy. It takes a while: leave the PS4 on and this screen open.",
+      };
+      const std::vector<std::string> steps_pc = {
           std::string("Copy your ") + g.title +
               " disc here. If your PC has a disc drive or you have an .iso, you can skip this.",
           "On your PC, go to the address under the code, or scan it. Download the Windows tools "
@@ -559,7 +686,8 @@ class Launcher {
           std::string("On your PC, run opengoal-console-setup.exe, choose ") + g.title +
               " and then Copied on the PS4. It builds the game and sends it here.",
       };
-      for (int i = 0; i < 4; i++) {
+      const auto& steps = builds_here ? steps_here : steps_pc;
+      for (int i = 0; i < (int)steps.size(); i++) {
         dl->AddCircleFilled(ImVec2(left + 22.f, y + 19.f), 22.f, col(g.accent, 0.22f));
         const char num[2] = {char('1' + i), 0};
         draw_text_centered(dl, left + 22.f, y + 3.f, 32.f, col(g.accent), num);
@@ -567,7 +695,16 @@ class Launcher {
                               text_w - 64.f);
         if (i == 0) {
           y = draw_disc_box(dl, disc, ImVec2(left + 64.f, y + 14.f), text_w - 64.f);
+        } else if (i == 1 && builds_here && (disc.have_copy || building) && !copying) {
+          y = draw_build_box(dl, build, ImVec2(left + 64.f, y + 14.f), text_w - 64.f);
         }
+        y += 22.f;
+      }
+      if (builds_here) {
+        y = draw_text_wrapped(dl, ImVec2(left, y), 26.f, col(kDim),
+                              "You can also build it on a Windows PC, from this copy, a disc or an "
+                              ".iso. The tools are at the address under the code.",
+                              text_w);
         y += 22.f;
       }
       if (!g.tested) {
@@ -575,7 +712,7 @@ class Launcher {
                           std::string("(DEV IN PROGRESS) ") + g.title + " may not start yet.",
                           text_w);
       }
-      if (!m_disc_only) {
+      if (!m_disc_only && !builds_here) {
         draw_text_wrapped(dl, ImVec2(left, b.y - 56.f), 22.f, col(kDim, 0.75f),
                           "Waiting for " + m_missing[m_selected], text_w);
       }
@@ -597,15 +734,20 @@ class Launcher {
       icon(dl, ImVec2(x - 28.f, by + 16.f), 16.f, col(kText));
       x -= 90.f;
     };
-    if (copying) {
+    if (copying || building) {
       button("Stop", draw_square);
       return;
     }
     button("Back", draw_circle);
     if (arrived) {
       button("Play", draw_cross);
-    } else if (disc.disc_ready && disc.have_copy) {
-      button("Copy again", draw_triangle);
+    } else if (disc.have_copy) {
+      if (builds_here) {
+        button("Build", draw_cross);
+      }
+      if (disc.disc_ready) {
+        button("Copy again", draw_triangle);
+      }
     } else if (disc.disc_ready) {
       button("Copy disc", draw_cross);
     }
@@ -621,18 +763,43 @@ class Launcher {
   bool m_popup = false;
   bool m_disc_only = false;  // the pop-up is for the disc of a game that is installed
   Ps4DiscCopier m_disc;
+  Ps4GameBuilder m_builder;
+  std::string m_built_game;      // the one m_builder's status is about
+  bool m_was_building = false;   // to notice the end
+  bool m_stopping = false;       // Stop was pressed, and the build hasn't ended yet
+  bool m_build_crashed = false;  // the last build of the game on screen ended with the app
   std::string m_chosen;
   float m_time = 0.f;
   float m_since_refresh = 0.f;
   ImVec4 m_tint = kGames[0].art_top;
 };
 
+#ifdef OG_PLATFORM_PS4
+// Starts the app again, straight into game. Returns only if the system refuses: then the game can
+// still be started from here, with less memory.
+void restart_with(const std::string& root, const std::string& game) {
+  const std::string path = root + "/start-next.txt";
+  if (FILE* f = fopen(path.c_str(), "w")) {
+    fputs(game.c_str(), f);
+    fclose(f);
+  }
+  fflush(nullptr);
+  const int result = sceSystemServiceLoadExec("/app0/eboot.bin", nullptr);
+  if (result >= 0) {
+    SDL_Delay(10 * 1000);  // the system ends this process within moments
+  }
+  lg::error("couldn't start the app again: {:#x}", (unsigned)result);
+  remove(path.c_str());
+}
+#endif
+
 }  // namespace
 
 std::string ps4_run_launcher(const std::string& root,
                              const std::string& initial_game,
                              bool show_install,
-                             const DiscPaths& disc_paths) {
+                             const DiscPaths& disc_paths,
+                             const std::string& tools) {
   SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
   if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {
     lg::error("launcher: SDL_Init failed: {}", SDL_GetError());
@@ -664,7 +831,7 @@ std::string ps4_run_launcher(const std::string& root,
   ImGui_ImplSDL3_InitForOpenGL(window, gl);
   ImGui_ImplOpenGL3_Init("#version 430 core");
 
-  Launcher launcher(root, disc_paths);
+  Launcher launcher(root, disc_paths, tools);
   launcher.select_first(initial_game, show_install);
 
   std::vector<SDL_Gamepad*> pads;
@@ -740,11 +907,22 @@ std::string ps4_run_launcher(const std::string& root,
     glClear(GL_COLOR_BUFFER_BIT);
     ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
     SDL_GL_SwapWindow(window);
+#ifdef OG_PLATFORM_PS4
+    if (launcher.busy()) {
+      sceSystemServicePowerTick();  // as if a button was pressed: no rest mode, no dimmed screen
+    }
+#endif
     if (!launcher.chosen().empty()) {
       frames_left--;
       frames_waited++;
     }
   }
+
+#ifdef OG_PLATFORM_PS4
+  if (!quit && launcher.needs_restart()) {
+    restart_with(root, launcher.chosen());
+  }
+#endif
 
   ImGui_ImplOpenGL3_Shutdown();
   ImGui_ImplSDL3_Shutdown();

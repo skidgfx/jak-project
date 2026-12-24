@@ -9,7 +9,8 @@
 // context and controller as the game does, to check the handover.
 //
 // The disc is looked for in $OG_DISC_MOUNT (a folder with a disc's files, instead of /mnt/disc) and
-// $OG_DISC_DEVICE (an .iso file, instead of /dev/cd0).
+// $OG_DISC_DEVICE (an .iso file, instead of /dev/cd0), and the build files in $OG_BUILD_DATA (a
+// folder with make-build-data.sh's archives, instead of /app0/build).
 #include <atomic>
 #include <chrono>
 #include <cstdio>
@@ -86,9 +87,11 @@ int main(int argc, char** argv) {
   if (const char* device = getenv("OG_DISC_DEVICE")) {
     disc.device = device;
   }
+  const char* tools = getenv("OG_BUILD_DATA");
   ps4_migrate_legacy_data(root);
   const std::string initial = argc > 3 ? argv[3] : "";
-  const std::string game = ps4_run_launcher(root, initial, !initial.empty(), disc);
+  const std::string game =
+      ps4_run_launcher(root, initial, !initial.empty(), disc, tools ? tools : "");
   stop = true;
   presser.join();
   if (game.empty()) {

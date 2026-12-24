@@ -7,8 +7,9 @@ project(jak)
 include(CTest)
 
 # PlayStation homebrew builds (PS4: ps4-kit / OpenOrbis toolchain sets PS4; PS5: the payload SDK
-# sets PS5). Only the game runtime is built for the console: the compiler, decompiler, tools and
-# tests stay on the PC, which also extracts and compiles the game data that the console loads.
+# sets PS5). Only the game runtime (gk) is built for the console. On the PS4 it contains the
+# extractor and the compiler too, so that it can build the game data from a copied disc. The other
+# tools and the tests stay on the PC.
 if(PS4 OR PS5)
     set(OG_CONSOLE_BUILD ON)
     message(STATUS "Console build: only the game runtime (gk) is built")
@@ -374,6 +375,10 @@ if(NOT OG_CONSOLE_BUILD)
 
     # build tests
     include(test/CMakeLists.txt)
+elseif(PS4)
+    # libraries for gk (game/system/ps4/ps4_game_builder.cpp); their programs aren't built
+    add_subdirectory(goalc EXCLUDE_FROM_ALL)
+    add_subdirectory(decompiler EXCLUDE_FROM_ALL)
 endif()
 
 # build lzokay library
@@ -404,8 +409,14 @@ else()
     option(ZYDIS_BUILD_SHARED_LIB "Zydis: Build shared library" ON)
 endif()
 
-if(NOT OG_CONSOLE_BUILD)
+if(NOT OG_CONSOLE_BUILD OR PS4)
     build_third_party_lib(zydis Zydis)
+    if(PS4)
+        # zycore takes <stdbit.h> when it finds one, and the only one here is the PC's in
+        # /usr/include. A header of ours in front of it answers the one question it has.
+        target_include_directories(Zycore SYSTEM PUBLIC
+                                   $<BUILD_INTERFACE:${CMAKE_SOURCE_DIR}/scripts/console/ps4/include>)
+    endif()
 endif()
 
 # Capstone (zydis replacement eventually)
@@ -425,7 +436,7 @@ else()
 endif()
 
 include_directories(third-party/capstone/include)
-if(NOT OG_CONSOLE_BUILD)
+if(NOT OG_CONSOLE_BUILD OR PS4)
     build_third_party_lib(capstone capstone)
 endif()
 

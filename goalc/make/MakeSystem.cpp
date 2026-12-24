@@ -494,6 +494,9 @@ bool MakeSystem::make(const std::string& target_in, bool force, bool verbose, bo
     Timer step_timer;
     auto& rule = m_output_to_step.at(to_make);
     auto& tool = m_tools.at(rule->tool);
+    if (m_progress_callback) {
+      m_progress_callback(i, (int)deps.size(), rule->input.at(0));
+    }
     int percent = (100.0 * (1 + (i++)) / (deps.size())) + 0.5;
     if (verbose) {
       lg::print("[{:3d}%] [{:8s}] {}{}\n", percent, tool->name(), rule->input.at(0),

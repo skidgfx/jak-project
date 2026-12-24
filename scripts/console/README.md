@@ -1,7 +1,8 @@
 # PlayStation homebrew builds (work in progress)
 
-Only the game runtime (`gk`) is built for a console. Extract and compile the game on a PC as usual
-(`task extract`, then build the game in the REPL); the console loads that compiled data.
+The game runtime (`gk`) is built for a console and loads game data compiled from the player's disc.
+For Jak 1 the PS4 can make that data itself (below); otherwise extract and compile the game on a PC
+as usual (`task extract`, then build the game in the REPL).
 
 Status: Jak 1 plays on the PS4 (see the top-level README.md). OpenGL comes from Mesa's zink
 (GL over Vulkan) on ps4-kit's RADV, through a small frontend (`ps4gl`, see below); the game's
@@ -36,6 +37,8 @@ Game data and settings live under `/data/opengoal` on the console (`OG_CONSOLE_D
 - `/data/opengoal/user/` - settings and saves
 - `/data/opengoal/gk-args.txt` - optional arguments, as on a PC (`-g jak1 -- -boot`); with it,
   that game starts without the launcher
+- `/data/opengoal/start-next.txt` - written by the launcher after a build: the game that the app
+  starts next, once
 - `/data/opengoal/diag/` - ps4-kit's `boot-trace.log` and `crash.log`
 
 ### Launcher
@@ -64,7 +67,27 @@ mounts at `/mnt/disc`, or, when there are none, the ISO 9660 file system on `/de
 open. The copy is made in `disc.part` and renamed when complete. `diag/disc-copy.log` says what it
 found.
 
-### Game data
+### Building a game on the PS4
+
+`gk` contains the decompiler and the GOAL compiler (`decompiler/extractor/extractor_steps.cpp`, the
+same steps as `extractor.exe`), and the PKG has the sources and assets they need in
+`build/<game>.tar.zst`, made by `scripts/console/make-build-data.sh` (needs the `zstd` command). The
+launcher offers to build the games it finds an archive for, which is only Jak 1 for now. Make the
+archive from the commit that `gk` was built from.
+
+`game/system/ps4/ps4_game_builder.cpp` does the work on a thread of its own, in
+`/data/opengoal/<game>/build`, and moves the result to `/data/opengoal/<game>/data` when it is
+complete, so a build that fails or is stopped leaves an installed game as it was. It writes
+`diag/build.log`. A failed assertion in the tools closes the app: `/data/opengoal/<game>/build-running`
+is still there then, and the launcher says so the next time.
+
+For Jak 1 the tools need about 2.8 GB of heap with two levels unpacked at a time, which is why
+`ps4_kit_configure_heap` allows more overflow heaps than the game alone needs. The app restarts
+itself before it starts a game that it has just built, to give the game a clean process.
+
+The preview builds too, with the archives in `$OG_BUILD_DATA` (a folder).
+
+### Game data on a PC
 
 The console runtime loads game data compiled by the same source, so make it on a PC with this
 branch's tools: the `console-pc-tools` workflow builds them for Windows (artifact

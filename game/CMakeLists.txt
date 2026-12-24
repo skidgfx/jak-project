@@ -421,14 +421,18 @@ if (PS4)
     ps4gl_link(gk)
     target_sources(gk PRIVATE system/ps4/ps4_diag.cpp system/ps4/ps4_game_data.cpp
                               system/ps4/ps4_launcher.cpp system/ps4/ps4_disc_copy.cpp
+                              system/ps4/ps4_game_builder.cpp system/ps4/ps4_libc.cpp
                               ${CMAKE_SOURCE_DIR}/third-party/qrcodegen/qrcodegen.c)
     # The controller (SDL_ps4video.c, compiled into SDL3-static) and sound (989snd/player.cpp).
+    # the extractor and the compiler, for ps4_game_builder.cpp
+    target_link_libraries(gk PRIVATE extractor_steps)
     target_link_libraries(gk PRIVATE -lScePad -lSceUserService -lSceAudioOut)
     # ps4_diag.cpp counts the live pthread sync objects (the kernel pool they come from is small).
     foreach (fn pthread_mutex_init pthread_mutex_destroy pthread_cond_init pthread_cond_destroy
                 pthread_rwlock_init pthread_rwlock_destroy sem_init sem_destroy)
         target_link_options(gk PRIVATE --wrap=${fn})
     endforeach ()
+    target_link_options(gk PRIVATE --wrap=remove)  # ps4_libc.cpp
     target_include_directories(gk PRIVATE ${PS4_KIT_DIR}/runtime)
     ps4_kit_app(gk)
     # ps4-kit's getaddrinfo wrapper calls the C library's: pull that member in, or the plain name

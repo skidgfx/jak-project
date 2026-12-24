@@ -119,10 +119,16 @@ target_link_libraries(decompiler
 )
 
 
+# the extractor's steps, which need the compiler too
+add_library(extractor_steps STATIC
+        extractor/extractor_steps.cpp)
+target_link_libraries(extractor_steps decomp compiler)
+
 add_executable(extractor
         extractor/main.cpp)
 
 target_link_libraries(extractor
+        extractor_steps
         decomp
         common
         lzokay

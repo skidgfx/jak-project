@@ -1,7 +1,14 @@
 // PS4: where ps4-kit writes its boot trace and crash log (boot-trace.log, crash.log).
+#include "ps4_kit.h"
 #include "ps4_kit_diag.h"
 
 PS4_DIAG_DATA_DIR("/data/opengoal/diag");
+
+// Building a game (ps4_game_builder.cpp) takes about 2.5 GB. The heap grows in blocks of up to
+// 512 MB of direct memory: allow eight of them instead of six, as some space in each is lost.
+void ps4_kit_configure_heap(ps4_kit_heap_options* options) {
+  options->max_overflow_heaps = 8;
+}
 
 // --- sync object counts ------------------------------------------------------------------------
 // The PS4 takes every pthread mutex, condition variable and rwlock from a small kernel pool, and
@@ -11,10 +18,9 @@ PS4_DIAG_DATA_DIR("/data/opengoal/diag");
 // as a count that keeps growing.
 #include <atomic>
 #include <cstdio>
-#include <thread>
-
 #include <pthread.h>
 #include <semaphore.h>
+#include <thread>
 #include <unistd.h>
 
 namespace {

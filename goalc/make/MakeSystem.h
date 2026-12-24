@@ -1,5 +1,7 @@
 #pragma once
 
+#include <functional>
+
 #include "common/goos/Interpreter.h"
 #include "common/util/FileUtil.h"
 
@@ -60,6 +62,12 @@ class MakeSystem {
 
   bool make(const std::string& target, bool force, bool verbose, bool gen_report);
 
+  // Called before each step of make(): how many are done, out of how many, and the next one's
+  // input.
+  void set_progress_callback(std::function<void(int, int, const std::string&)> callback) {
+    m_progress_callback = std::move(callback);
+  }
+
   void add_tool(std::shared_ptr<Tool> tool);
   void set_constant(const std::string& name, const std::string& value);
   void set_constant(const std::string& name, bool value);
@@ -98,6 +106,7 @@ class MakeSystem {
   std::unordered_map<std::string, std::shared_ptr<MakeStep>> m_output_to_step;
   std::unordered_map<std::string, std::shared_ptr<Tool>> m_tools;
   PathMap m_path_map;
+  std::function<void(int, int, const std::string&)> m_progress_callback;
   std::vector<std::string> m_gsrc_folder;
   std::map<std::string, std::string> m_gsrc_files = {};
 };
