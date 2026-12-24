@@ -624,7 +624,11 @@ void Ps4DiscCopier::copy() {
     set_state(DiscState::Failed, "Couldn't read the disc. Is it still in the drive?");
     return;
   }
-  if (disc.files.size() < 100 || !find_file(disc, "DGO/GAME.CGO")) {
+  // All three games have hundreds of files, and their levels in DGO/.
+  const bool has_levels = std::any_of(disc.files.begin(), disc.files.end(), [](const DiscFile& f) {
+    return f.name.compare(0, 4, "DGO/") == 0;
+  });
+  if (disc.files.size() < 100 || !has_levels) {
     disc_log("only %d files listed", (int)disc.files.size());
     set_state(DiscState::Failed, "Some of the disc's files are missing. Clean it and try again.");
     return;
