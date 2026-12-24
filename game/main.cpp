@@ -29,7 +29,8 @@
 
 #include <sys/stat.h>
 void ps4_sync_stats_start();  // system/ps4/ps4_diag.cpp
-#include "game/system/ps4/ps4_missing_data.h"
+#include "game/system/ps4/ps4_game_data.h"
+#include "game/system/ps4/ps4_launcher.h"
 #endif
 
 #ifdef _WIN32
@@ -147,7 +148,8 @@ int main(int argc, char** argv) {
 #ifdef OG_PLATFORM_PLAYSTATION
   // A console starts the program with no arguments. Take them from
   // OG_CONSOLE_DATA_ROOT/gk-args.txt when it exists (the same arguments as on a PC, e.g.
-  // "-g jak1 -- -boot"), otherwise boot Jak 1 without the REPL.
+  // "-g jak1 -- -boot"), otherwise boot without the REPL the game picked in the launcher.
+  bool console_launcher = false;
 #ifdef OG_PLATFORM_PS4
   // Mesa keeps compiled shaders here, so later launches skip the compile stutter.
   mkdir((std::string(OG_CONSOLE_DATA_ROOT) + "/shader-cache").c_str(), 0777);
@@ -163,6 +165,7 @@ int main(int argc, char** argv) {
     }
     if (console_args.size() == 1) {
       console_args.insert(console_args.end(), {"-g", "jak1", "--", "-boot"});
+      console_launcher = true;
     }
   } else {
     console_args.assign(argv, argv + argc);
@@ -210,21 +213,27 @@ int main(int argc, char** argv) {
   prof().set_enable(enable_profiling);
   prof().set_waiting_for_event(profile_until_event);
 
+#ifdef OG_PLATFORM_PS4
+  // The title screen for the three games. Arguments that name a game skip it, unless that game's
+  // data isn't on the console (it's built from the player's own disc on a PC): then it opens on
+  // how to install it, instead of failing on a black screen.
+  if (project_path_override.empty()) {
+    const std::string root = OG_CONSOLE_DATA_ROOT;
+    ps4_migrate_legacy_data(root);
+    if (console_launcher || !ps4_game_installed(root, game_name)) {
+      game_name = ps4_run_launcher(root, console_launcher ? "" : game_name, !console_launcher);
+      if (game_name.empty()) {
+        return 0;
+      }
+    }
+    project_path_override = ps4_game_data_dir(root, game_name);
+  }
+#endif
+
   // Create struct with all non-kmachine handled args to pass to the runtime
   GameLaunchOptions game_options;
   game_options.disable_display = disable_display;
   game_options.game_version = game_name_to_version(game_name);
-#ifdef OG_PLATFORM_PS4
-  // A fresh install has no game data (it's built from the player's own disc on a PC): say how
-  // to get it instead of failing on a black screen.
-  {
-    std::string missing;
-    if (!ps4_game_data_present(game_name, &missing)) {
-      ps4_show_missing_data_screen(game_name, missing);
-      return 1;
-    }
-  }
-#endif
   game_options.server_port =
       port_number == -1 ? DECI2_PORT - 1 + (int)game_options.game_version : port_number;
 

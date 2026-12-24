@@ -20,7 +20,7 @@ OpenGL through Mesa on the PS4's GPU.
 | | |
 |---|---|
 | Jak 1 | Playable, in testing: graphics, sound and controller work |
-| Jak 2, Jak 3 | Not supported on PS4 yet |
+| Jak II, Jak 3 | Can be installed and started from the launcher, but not tested on a PS4 yet |
 | PS5, PS Vita | Planned |
 
 ## What you need
@@ -38,14 +38,15 @@ Download `IV0000-OGPT00003_00-OGJAK10000000000.pkg` (Jak I) from this repository
 [releases](https://github.com/skidgfx/jak-project/releases) and install it on your PS4 like any
 other homebrew package.
 
-If you start it before the game data is on the console, it shows a setup screen that explains
-the next steps, with a QR code to this page.
+It opens on a launcher with all three games and shows which ones are installed. **Install** on a
+game that isn't there explains the next steps, with a QR code to this page.
 
 ### 2. Make the game data and send it to the PS4
 
 Download `jak-i-ps4-windows-tools.zip` from the same release and unzip it into a new folder.
 
-**The easy way:** run `opengoal-console-setup.exe`. It walks through three steps:
+**The easy way:** run `opengoal-console-setup.exe` and choose the game. It walks through three
+steps:
 
 1. Make the game data from your disc image (`.iso`), or from the disc in a drive.
 2. Connect to the PS4 over FTP. Turn on your homebrew enabler's FTP server (GoldHEN: Settings >
@@ -58,14 +59,18 @@ Download `jak-i-ps4-windows-tools.zip` from the same release and unzip it into a
 .\extractor.exe -e -d -c "C:\path\to\JAK1.iso"
 ```
 
-It decompiles your copy of the game and builds the game's content bundle (the `data` folder).
-This takes a few minutes, and the log ends with "Successfully built all ... targets". Then copy the
-`data` folder to `/data/opengoal/data` on the PS4. You can leave out `data/decompiler_out`, because
-it isn't needed to play.
+For Jak II or Jak 3, add `-g jak2` or `-g jak3`. It decompiles your copy of the game and builds the
+game's content bundle (the `data` folder). This takes a few minutes, and the log ends with
+"Successfully built all ... targets". Then copy the
+`data` folder to `/data/opengoal/jak1/data` on the PS4 (`jak2` or `jak3` for the other games). You
+can leave out `data/decompiler_out` and `data/iso_data`, because they aren't needed to play.
+
+**Updating from v1.0:** Jak 1 used to be in `/data/opengoal/data`. The launcher moves it to its new
+folder by itself the first time it starts. Your saves stay where they are.
 
 The game data must be made with the tools from the same release as the PKG, not with a regular
 OpenGOAL PC release, because the PS4 build includes changes that are compiled into the data. When
-you update, make the data again and replace `/data/opengoal/data/out`.
+you update, make the data again and replace that game's `data/out` folder on the PS4.
 
 ## Controls
 
@@ -89,11 +94,11 @@ Everything lives under `/data/opengoal`:
 
 | Path | What it is |
 |---|---|
-| `data/` | The game data you built from your disc |
-| `user/` | Settings and save games |
+| `jak1/data/`, `jak2/data/`, `jak3/data/` | The game data you built from each disc |
+| `user/` | Settings and save games of all three games |
 | `shader-cache/` | Compiled shaders, so later launches stutter less. It's safe to delete. |
 | `diag/` | `boot-trace.log`, `crash.log` and `sync.log`. Attach these to bug reports. |
-| `gk-args.txt` | Optional launch arguments (default `-g jak1 -- -boot`) |
+| `gk-args.txt` | Optional launch arguments, such as `-g jak1 -- -boot`. With this file, that game starts without the launcher. |
 
 ## Building from source
 
@@ -106,7 +111,7 @@ The PS4-specific code lives here:
 
 | Path | What it is |
 |---|---|
-| `game/system/ps4/` | SDL video driver (display, OpenGL, DualShock 4), setup screen for missing data |
+| `game/system/ps4/` | SDL video driver (display, OpenGL, DualShock 4), the launcher |
 | `game/sound/989snd/player.cpp` | Sound output through sceAudioOut |
 | `goal_src/jak1/pc/progress-pc.gc` | Console menus, enabled when `(pc-get-os)` returns `'ps4` |
 | `.github/workflows/console-pc-tools.yaml` | Builds the Windows tools used to make the game data |

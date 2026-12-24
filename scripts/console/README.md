@@ -31,10 +31,27 @@ Package a staged folder (eboot.bin + `sce_sys/icon0.png`) with ps4-kit's `script
 
 Game data and settings live under `/data/opengoal` on the console (`OG_CONSOLE_DATA_ROOT`):
 
-- `/data/opengoal/data/` - the game data, the same `data` folder a PC install has (below)
+- `/data/opengoal/<game>/data/` - each game's data (`jak1`, `jak2`, `jak3`), the same `data` folder a
+  PC install has (below)
 - `/data/opengoal/user/` - settings and saves
-- `/data/opengoal/gk-args.txt` - optional arguments, as on a PC (default `-g jak1 -- -boot`)
+- `/data/opengoal/gk-args.txt` - optional arguments, as on a PC (`-g jak1 -- -boot`); with it,
+  that game starts without the launcher
 - `/data/opengoal/diag/` - ps4-kit's `boot-trace.log` and `crash.log`
+
+### Launcher
+
+`gk` opens on a title screen for the three games (`game/system/ps4/ps4_launcher.cpp`). A game counts
+as installed when its folder has `KERNEL.CGO` and `GAME.CGO`; for the others it shows how to install
+them. The first release kept Jak 1 in `/data/opengoal/data`: `ps4_game_data.cpp` moves that folder to
+`/data/opengoal/jak1/data` with a single rename when the launcher starts.
+
+To work on it without a console, build the preview on Linux, which also takes scripted controller
+input (see `tools/console/launcher_preview/main.cpp`):
+
+```sh
+ninja -C build launcher_preview
+build/tools/console/launcher_preview/launcher_preview /tmp/opengoal right,cross
+```
 
 ### Game data
 
@@ -43,15 +60,16 @@ branch's tools: the `console-pc-tools` workflow builds them for Windows (artifac
 `opengoal-console-pc-tools-windows`, laid out like a release). In that folder:
 
 The easy way is `opengoal-console-setup.exe` in that folder
-(`tools/console/setup_tool`). It walks through three steps:
+(`tools/console/setup_tool`). Choose the game at the top, then it walks through three
+steps:
 
 1. **Make the game data** from a disc image (`.iso`, or drop it on the window) or from the game
-   disc in a drive (copied to `data/iso_data/jak1` first). It runs `extractor.exe -e -d -c`
+   disc in a drive (copied to `data/iso_data/<game>` first). It runs `extractor.exe -g <game> -e -d -c`
    next to it and shows its progress.
 2. **Connect to the PS4** over FTP: turn on your homebrew enabler's FTP server (GoldHEN:
    Settings > Server > FTP, port 2121) and enter the IP address it shows.
-3. **Send it to the console**: uploads what the runtime reads (`out/jak1/iso`, `out/jak1/fr3`,
-   `game/` assets and shaders, `custom_assets/jak1`) to `/data/opengoal/data`, skipping files
+3. **Send it to the console**: uploads what the runtime reads (`out/<game>/iso`, `out/<game>/fr3`,
+   `game/` assets and shaders, `custom_assets/<game>`) to `/data/opengoal/<game>/data`, skipping files
    already there with the same size, so a stopped transfer picks up where it left off. A checkbox
    sends the whole data folder instead. "Get logs from console" copies the runtime's logs and
    crash reports into a `console-logs` folder next to the app.
@@ -59,11 +77,11 @@ The easy way is `opengoal-console-setup.exe` in that folder
 By hand, in that folder:
 
 ```
-extractor.exe -e -d -c "path\to\jak1.iso"
+extractor.exe -g jak1 -e -d -c "path\to\jak1.iso"
 ```
 
 Optionally check it on the PC with `gk.exe -boot`. Then copy the `data` folder to
-`/data/opengoal/data` on the console, leaving out `data/decompiler_out` (not needed to play).
+`/data/opengoal/jak1/data` on the console, leaving out `data/decompiler_out` (not needed to play).
 Never commit or share the extracted data: it comes from your copy of the game.
 
 ### OpenGL (ps4gl)

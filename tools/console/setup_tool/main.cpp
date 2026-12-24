@@ -47,6 +47,27 @@ constexpr const char* kAppTitle = "OpenGOAL Console Setup";
 constexpr const char* kConsoleRoot = "/data/opengoal";
 constexpr int kDefaultFtpPort = 2121;  // GoldHEN's FTP server
 
+struct Game {
+  const char* name;  // as in the extractor's -g and the folder names
+  const char* title;
+};
+constexpr Game kGames[] = {{"jak1", "Jak and Daxter"}, {"jak2", "Jak II"}, {"jak3", "Jak 3"}};
+
+std::string game_title(const std::string& name) {
+  for (const auto& g : kGames) {
+    if (name == g.name) {
+      return g.title;
+    }
+  }
+  return name;
+}
+
+// Each game has its own data folder on the console, where the PS4 launcher looks for it
+// (game/system/ps4/ps4_game_data.h).
+std::string console_data_dir(const std::string& game) {
+  return std::string(kConsoleRoot) + "/" + game + "/data";
+}
+
 // ---------------------------------------------------------------------------------------------
 // Colors
 // ---------------------------------------------------------------------------------------------
@@ -199,6 +220,7 @@ std::string trim(std::string s) {
 // ---------------------------------------------------------------------------------------------
 
 struct Settings {
+  std::string game = "jak1";
   bool use_drive = false;  // read from a disc drive instead of an .iso
   std::string iso_path;
   std::string console_ip;
@@ -223,6 +245,12 @@ Settings load_settings() {
     std::ifstream f(settings_path());
     if (f) {
       auto j = nlohmann::json::parse(f);
+      const std::string game = j.value("game", s.game);
+      for (const auto& g : kGames) {
+        if (game == g.name) {
+          s.game = game;
+        }
+      }
       s.use_drive = j.value("use_drive", s.use_drive);
       s.iso_path = j.value("iso_path", s.iso_path);
       s.console_ip = j.value("console_ip", s.console_ip);
@@ -238,6 +266,7 @@ Settings load_settings() {
 void save_settings(const Settings& s) {
   try {
     nlohmann::json j;
+    j["game"] = s.game;
     j["use_drive"] = s.use_drive;
     j["iso_path"] = s.iso_path;
     j["console_ip"] = s.console_ip;
@@ -273,6 +302,21 @@ bool console_needs(const std::string& rel, const std::string& game) {
          starts("custom_assets/" + game + "/");
 }
 
+// Whether a file belongs to one of the other games, which have their own folders on the console.
+bool other_games_file(const std::string& rel, const std::string& game) {
+  for (const auto& g : kGames) {
+    if (game == g.name) {
+      continue;
+    }
+    for (const char* dir : {"out/", "game/assets/", "custom_assets/", "goal_src/"}) {
+      if (rel.rfind(std::string(dir) + g.name + "/", 0) == 0) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 std::vector<LocalFile> scan_data(const fs::path& data_dir,
                                  const std::string& game,
                                  bool everything,
@@ -291,7 +335,7 @@ std::vector<LocalFile> scan_data(const fs::path& data_dir,
         rel.rfind("iso_data/", 0) == 0 || rel.rfind("_temp", 0) == 0) {
       continue;
     }
-    if (!everything && !console_needs(rel, game)) {
+    if (other_games_file(rel, game) || (!everything && !console_needs(rel, game))) {
       continue;
     }
     LocalFile f;
@@ -301,8 +345,13 @@ std::vector<LocalFile> scan_data(const fs::path& data_dir,
     *total += f.size;
     files.push_back(std::move(f));
   }
-  std::sort(files.begin(), files.end(),
-            [](const LocalFile& a, const LocalFile& b) { return a.rel < b.rel; });
+  // KERNEL.CGO goes last: the launcher on the console takes a game with it as installed, and it can
+  // be on screen while the files arrive.
+  const std::string last = "out/" + game + "/iso/KERNEL.CGO";
+  std::sort(files.begin(), files.end(), [&](const LocalFile& a, const LocalFile& b) {
+    const bool a_last = a.rel == last, b_last = b.rel == last;
+    return a_last != b_last ? b_last : a.rel < b.rel;
+  });
   return files;
 }
 
@@ -503,6 +552,7 @@ struct Extraction {
   std::atomic<bool> cancel_requested{false};
   SharedString last_line;
   SharedString result;
+  SharedString wrong_game;  // the game this disc is for, when it isn't the chosen one
   std::chrono::steady_clock::time_point started;
   // disc drive input: copied first on this thread, then the extractor runs on the copy
   std::thread copy_thread;
@@ -527,6 +577,12 @@ struct Extraction {
     }
     g_log.add(line, line.find("[error]") != std::string::npos ? LogLevel::Error : LogLevel::Info);
     last_line.set(line);
+    // "Serial 'SCUS-97265' is for jak2, expecting an ISO for jak1": it would carry on regardless
+    const auto is_for = line.find(" is for ");
+    if (is_for != std::string::npos && line.find("expecting an ISO for") != std::string::npos) {
+      const auto start = is_for + 8;
+      wrong_game.set(line.substr(start, line.find(',', start) - start));
+    }
     // goalc's make prints "[ 42%] [goalc   ] file"
     if (line.size() > 6 && line[0] == '[' && line.find("%]") != std::string::npos) {
       const int pct = atoi(line.c_str() + 1);
@@ -629,9 +685,9 @@ struct ConsoleWork {
   }
 };
 
-bool check_console(FtpClient& ftp, ConsoleWork& w, const std::string& game) {
+bool has_game_data(FtpClient& ftp, const std::string& data_dir, const std::string& game) {
   std::vector<FtpEntry> entries;
-  const std::string iso = std::string(kConsoleRoot) + "/data/out/" + game + "/iso";
+  const std::string iso = data_dir + "/out/" + game + "/iso";
   bool has_game = false;
   if (ftp.list(iso, entries)) {
     bool kernel = false, game_cgo = false;
@@ -641,6 +697,11 @@ bool check_console(FtpClient& ftp, ConsoleWork& w, const std::string& game) {
     }
     has_game = kernel && game_cgo;
   }
+  return has_game;
+}
+
+bool check_console(FtpClient& ftp, ConsoleWork& w, const std::string& game) {
+  const bool has_game = has_game_data(ftp, console_data_dir(game), game);
   w.console_has_game = has_game;
   return has_game;
 }
@@ -675,10 +736,17 @@ void job_connect(ConsoleWork& w, std::string ip, int port, std::string game) {
   }
   const bool has = check_console(ftp, w, game);
   w.conn = ConnState::Connected;
-  w.conn_message.set(has ? "The game data is already on it. Sending again only fills in "
-                           "what's missing or changed."
-                         : "It doesn't have the game data yet.");
-  g_log.add(has ? "The console already has game data." : "No game data on the console yet.");
+  const std::string title = game_title(game);
+  // the first release kept Jak 1 in /data/opengoal/data; the launcher moves it when it starts
+  const bool old_place =
+      !has && game == "jak1" && has_game_data(ftp, std::string(kConsoleRoot) + "/data", game);
+  w.conn_message.set(
+      has ? title + " is already on it. Sending again only fills in what's missing or changed."
+      : old_place ? title +
+                        " is on it in the old folder. Start the new version on your PS4 once "
+                        "to move it, then check again. There's no need to send it."
+                  : "It doesn't have " + title + " yet.");
+  g_log.add(w.conn_message.get());
 }
 
 void job_send(ConsoleWork& w,
@@ -719,7 +787,7 @@ void job_send(ConsoleWork& w,
   w.conn = ConnState::Connected;
   w.server_name.set(server_label(ftp.welcome()));
 
-  const std::string remote_root = std::string(kConsoleRoot) + "/data";
+  const std::string remote_root = console_data_dir(game);
   std::set<std::string> made_dirs;
   std::unordered_map<std::string, std::unordered_map<std::string, uint64_t>> remote_sizes;
 
@@ -820,7 +888,7 @@ void job_send(ConsoleWork& w,
     return;
   }
   if (check_console(ftp, w, game)) {
-    w.conn_message.set("The game data is on it.");
+    w.conn_message.set(game_title(game) + " is on it.");
   }
   w.send = SendState::Done;
   const double secs =
@@ -876,6 +944,9 @@ void job_get_logs(ConsoleWork& w, std::string ip, int port, fs::path out_root) {
   fetch_dir(std::string(kConsoleRoot) + "/diag", out / "diag");
   fetch_dir(std::string(kConsoleRoot) + "/user/jak1/log", out / "log");
   fetch_dir(std::string(kConsoleRoot) + "/data/log", out / "log");
+  for (const auto& g : kGames) {
+    fetch_dir(console_data_dir(g.name) + "/log", out / "log");
+  }
 
   if (count == 0) {
     w.logs_message.set("The console has no logs yet. Run the game once first.");
@@ -1000,6 +1071,21 @@ bool plain_button(const char* label, const ImVec2& size = ImVec2(0, 0), bool ena
   ImGui::BeginDisabled(!enabled);
   const bool pressed = ImGui::Button(label, size);
   ImGui::EndDisabled();
+  return pressed;
+}
+
+// One choice of a row of them; the chosen one is on.
+bool segment_button(const char* label, bool on, float width) {
+  ImGui::PushStyleColor(ImGuiCol_Button, on ? col(kAccent, 0.2f) : col(kField));
+  ImGui::PushStyleColor(ImGuiCol_ButtonHovered, on ? col(kAccent, 0.28f) : col(rgb(40, 48, 62)));
+  ImGui::PushStyleColor(ImGuiCol_Text, on ? kAccent : kTextDim);
+  ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, on ? 1.f : 0.f);
+  ImGui::PushStyleColor(ImGuiCol_Border, kAccent);
+  ImGui::PushFont(on ? g_fonts.bold : g_fonts.regular, 0.f);
+  const bool pressed = ImGui::Button(label, ImVec2(width, 0));
+  ImGui::PopFont();
+  ImGui::PopStyleColor(4);
+  ImGui::PopStyleVar();
   return pressed;
 }
 
@@ -1218,7 +1304,6 @@ struct App {
   fs::path base_dir;
   fs::path data_dir;
   fs::path extractor;
-  std::string game = "jak1";
   Settings settings;
   Settings saved_settings;
 
@@ -1258,17 +1343,37 @@ struct App {
       return;
     }
     last_data_check = now;
-    const bool ready = game_data_ready(data_dir, game);
+    const bool ready = game_data_ready(data_dir, settings.game);
     if (ready != data_ready) {
       data_size_dirty = true;
     }
     data_ready = ready;
     if (data_ready && data_size_dirty) {
       uint64_t total = 0;
-      data_files = (int)scan_data(data_dir, game, settings.send_everything, &total).size();
+      data_files = (int)scan_data(data_dir, settings.game, settings.send_everything, &total).size();
       data_size = total;
       data_size_dirty = false;
     }
+  }
+
+  // The other game's progress and results don't apply to this one.
+  void choose_game(const std::string& name) {
+    settings.game = name;
+    data_size_dirty = true;
+    refresh_data_state(true);
+    extraction.stage = ExtractStage::Idle;
+    extraction.result.set("");
+    console.send = SendState::Idle;
+    console.send_message.set("");
+    console.console_has_game = false;
+    if (console.conn == ConnState::Connected) {
+      connect();
+    }
+  }
+
+  void connect() {
+    console.run([this, ip = trim(settings.console_ip), port = settings.console_port,
+                 game = settings.game]() { job_connect(console, ip, port, game); });
   }
 
   bool extracting() const {
@@ -1312,6 +1417,7 @@ struct App {
     extraction.compile_percent = 0;
     extraction.cancel_requested = false;
     extraction.result.set("");
+    extraction.wrong_game.set("");
     extraction.last_line.set("Starting...");
     extraction.started = std::chrono::steady_clock::now();
   }
@@ -1328,7 +1434,7 @@ struct App {
   }
 
   void launch_extractor(const fs::path& input, bool folder) {
-    std::vector<std::string> args = {"-g", game, "-e", "-d", "-c"};
+    std::vector<std::string> args = {"-g", settings.game, "-e", "-d", "-c"};
     if (folder) {
       args.push_back("-f");
     }
@@ -1358,7 +1464,7 @@ struct App {
         drive = drives[std::clamp(drive_index, 0, (int)drives.size() - 1)];
       }
       begin_run();
-      extraction.copy_dest = data_dir / "iso_data" / game;
+      extraction.copy_dest = data_dir / "iso_data" / settings.game;
       extraction.copy_ok = false;
       extraction.copy_done = 0;
       extraction.copy_total = 0;
@@ -1417,6 +1523,10 @@ struct App {
     }
     const bool active = s == ExtractStage::Extracting || s == ExtractStage::Decompiling ||
                         s == ExtractStage::Compiling;
+    const std::string wrong_game = extraction.wrong_game.get();
+    if (active && !wrong_game.empty() && extraction.runner.running()) {
+      extraction.runner.kill();
+    }
     if (!active || extraction.runner.running()) {
       return;
     }
@@ -1426,6 +1536,12 @@ struct App {
     if (extraction.cancel_requested) {
       extraction.stage = ExtractStage::Cancelled;
       extraction.result.set("Stopped.");
+    } else if (!wrong_game.empty()) {
+      extraction.stage = ExtractStage::Failed;
+      extraction.result.set("This is a " + game_title(wrong_game) + " disc, not " +
+                            game_title(settings.game) + ". Choose " + game_title(wrong_game) +
+                            " at the top, then make the game data again.");
+      g_log.add(extraction.result.get(), LogLevel::Error);
     } else if (code == 0 && data_ready) {
       extraction.stage = ExtractStage::Done;
       const double secs =
@@ -1504,8 +1620,26 @@ struct App {
                 "Console Setup");
     ImGui::PopFont();
     dl->AddText(ImVec2(tx, p.y + h * 0.5f + 6 * sc), col(kTextDim),
-                "Put Jak and Daxter from your own disc onto your PS4.");
+                "Put the Jak games from your own discs onto your PS4.");
     ImGui::Dummy(ImVec2(width, h));
+  }
+
+  void draw_game_choice() {
+    const float sc = ImGui::GetStyle().FontScaleDpi;
+    ImGui::BeginDisabled(extracting() || console.busy);
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("Game");
+    for (const auto& g : kGames) {
+      ImGui::SameLine(0, (&g == kGames ? 14 : 4) * sc);
+      if (segment_button(g.title, settings.game == g.name, 170 * sc) && settings.game != g.name) {
+        choose_game(g.name);
+      }
+    }
+    ImGui::EndDisabled();
+    if (settings.game != "jak1") {
+      hint((game_title(settings.game) + " hasn't been tested on the PS4 yet, so it may not start.")
+               .c_str());
+    }
   }
 
   void draw_step_disc() {
@@ -1516,8 +1650,10 @@ struct App {
     const ImVec4 chip_c = running ? kBlue : done ? kGreen : kTextDim;
 
     begin_card("##disc", true);
+    const std::string title = game_title(settings.game);
     card_header(1, "Make the game data",
-                "Use your Jak and Daxter disc or a disc image of it, to build the game on this PC.",
+                ("Use your " + title + " disc or a disc image of it, to build the game on this PC.")
+                    .c_str(),
                 done, !done, chip, chip_c);
     const float sc = ImGui::GetStyle().FontScaleDpi;
 
@@ -1526,24 +1662,14 @@ struct App {
     {
       const float seg_w = 170 * sc;
       for (int i = 0; i < 2; i++) {
-        const bool on = settings.use_drive == (i == 1);
         if (i) {
           ImGui::SameLine(0, 4 * sc);
         }
-        ImGui::PushStyleColor(ImGuiCol_Button, on ? col(kAccent, 0.2f) : col(kField));
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered,
-                              on ? col(kAccent, 0.28f) : col(rgb(40, 48, 62)));
-        ImGui::PushStyleColor(ImGuiCol_Text, on ? kAccent : kTextDim);
-        ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, on ? 1.f : 0.f);
-        ImGui::PushStyleColor(ImGuiCol_Border, kAccent);
-        ImGui::PushFont(on ? g_fonts.bold : g_fonts.regular, 0.f);
-        if (ImGui::Button(i == 0 ? "Disc image (.iso)" : "Disc drive", ImVec2(seg_w, 0))) {
+        if (segment_button(i == 0 ? "Disc image (.iso)" : "Disc drive",
+                           settings.use_drive == (i == 1), seg_w)) {
           settings.use_drive = i == 1;
           drive_scan_now = settings.use_drive;
         }
-        ImGui::PopFont();
-        ImGui::PopStyleColor(4);
-        ImGui::PopStyleVar();
       }
     }
     const float browse_w = 110 * sc;
@@ -1681,9 +1807,7 @@ struct App {
                       ImVec2(ImGui::GetContentRegionAvail().x, 0), ip_valid());
     ImGui::EndDisabled();
     if ((connect_clicked || (enter_ip && ip_valid())) && !busy) {
-      console.run([this, ip = trim(settings.console_ip), port = settings.console_port]() {
-        job_connect(console, ip, port, game);
-      });
+      connect();
     }
 
     const std::string msg = console.conn_message.get();
@@ -1721,9 +1845,10 @@ struct App {
                                                      : kTextDim;
     const bool enabled = data_ready;
     begin_card("##send", enabled);
-    card_header(3, "Send it to the console",
-                "Copies the game data to /data/opengoal/data on your PS4.", done,
-                data_ready && console.conn == ConnState::Connected && !done, chip, chip_c);
+    card_header(
+        3, "Send it to the console",
+        ("Copies the game data to " + console_data_dir(settings.game) + " on your PS4.").c_str(),
+        done, data_ready && console.conn == ConnState::Connected && !done, chip, chip_c);
     const float sc = ImGui::GetStyle().FontScaleDpi;
 
     if (sending) {
@@ -1788,11 +1913,10 @@ struct App {
       ImGui::EndDisabled();
       ImGui::Spacing();
       if (accent_button("Send to PS4", ImVec2(220 * sc, 44 * sc), can_send)) {
-        console.run([this, data = data_dir, ip = trim(settings.console_ip),
-                     port = settings.console_port, every = settings.send_everything,
-                     skip = settings.skip_existing]() {
-          job_send(console, data, ip, port, game, every, skip);
-        });
+        console.run(
+            [this, data = data_dir, ip = trim(settings.console_ip), port = settings.console_port,
+             every = settings.send_everything, skip = settings.skip_existing,
+             game = settings.game]() { job_send(console, data, ip, port, game, every, skip); });
       }
       ImGui::SameLine();
       ImGui::BeginDisabled(!ip_valid() || console.busy);
@@ -1808,7 +1932,8 @@ struct App {
 
       const std::string msg = console.send_message.get();
       if (ss == SendState::Done) {
-        colored_wrapped(kGreen, msg + " Start OpenGOAL on your PS4 to play.");
+        colored_wrapped(kGreen, msg + " Choose " + game_title(settings.game) +
+                                    " in the launcher on your PS4 to play.");
       } else if (ss == SendState::Failed || ss == SendState::Cancelled) {
         colored_wrapped(ss == SendState::Failed ? kRed : kYellow, msg);
       }
@@ -1900,6 +2025,7 @@ struct App {
                       ImGuiWindowFlags_NoBackground);
     ImGui::PopStyleVar();
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(10 * sc, 14 * sc));
+    draw_game_choice();
     draw_step_disc();
     draw_step_console();
     draw_step_send();
@@ -1912,7 +2038,7 @@ struct App {
     ImGui::End();
 
     // Save settings when they change (not while typing every frame: compare first).
-    if (settings.iso_path != saved_settings.iso_path ||
+    if (settings.game != saved_settings.game || settings.iso_path != saved_settings.iso_path ||
         settings.use_drive != saved_settings.use_drive ||
         settings.console_ip != saved_settings.console_ip ||
         settings.console_port != saved_settings.console_port ||
