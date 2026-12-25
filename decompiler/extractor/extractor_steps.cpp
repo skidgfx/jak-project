@@ -32,7 +32,8 @@ const std::unordered_map<std::string, GameIsoFlags> game_iso_flag_names = {
 ExtractorErrorCode compile(const fs::path& iso_data_path,
                            const std::string& data_subfolder,
                            emitter::InstructionSet instr_set,
-                           const CompileProgress& progress) {
+                           const CompileProgress& progress,
+                           bool example_level) {
   // Determine which config to use from the database
   const auto version_info = get_version_info_or_default(iso_data_path);
 
@@ -56,6 +57,7 @@ ExtractorErrorCode compile(const fs::path& iso_data_path,
     compiler.make_system().set_constant("*jak1-full-game*", !(flags & FLAG_JAK1_BLACK_LABEL));
     compiler.get_goos().set_global_variable_to_symbol(
         "*jak1-full-game*", !(flags & FLAG_JAK1_BLACK_LABEL) ? "#t" : "#f");
+    compiler.make_system().set_constant("*jak1-example-level*", example_level);
   }
 
   auto project_path = file_util::get_jak_project_dir() / "goal_src" / data_subfolder / "game.gp";

@@ -1657,9 +1657,11 @@
 ;; - force-run: when #t, always forces a rebuild of the level instead of checking the "last modified" timestamp.
 ;; - gen-fr3: when #f, does not generate the .fr3 file for the level. useful for temporarily skipping the slow fr3 build process when
 ;; there's many custom levels that include extra art groups.
-(build-custom-level "test-zone")
+(when *jak1-example-level*
+  (build-custom-level "test-zone"))
 ;; the DGO file
-(custom-level-cgo "TSZ.DGO" "test-zone/testzone.gd")
+(when *jak1-example-level*
+  (custom-level-cgo "TSZ.DGO" "test-zone/testzone.gd"))
 
 ;; generate the art group for a custom actor.
 ;; requires a .glb model file in custom_assets/jak1/models/custom_levels

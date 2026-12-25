@@ -27,7 +27,7 @@ namespace {
 // The compiler walks nested code by recursion: as much stack as on a PC.
 constexpr size_t kStackSize = 16 * 1024 * 1024;
 // Each level unpacked at the same time needs memory (a PC uses all its cores).
-constexpr int kLevelsAtOnce = 2;
+constexpr int kLevelsAtOnce = 1;
 
 // The player pressed Stop.
 struct Stopped {};
@@ -35,6 +35,16 @@ struct Stopped {};
 double now_seconds() {
   using namespace std::chrono;
   return duration<double>(steady_clock::now().time_since_epoch()).count();
+}
+
+void log_memory() {
+#ifdef OG_PLATFORM_PS4
+  int overflow_heaps = 0;
+  const size_t in_use = ps4_heap_in_use_mib(&overflow_heaps);
+  char report[160] = "";
+  ps4rt_heap_report(report, sizeof(report));
+  lg::info("memory: {} MiB in use, {} overflow heaps, {}", in_use, overflow_heaps, report);
+#endif
 }
 
 // Unpacks a .tar.zst made by make-build-data.sh: plain files in the ustar format.
@@ -183,6 +193,7 @@ void Ps4GameBuilder::check_stop() const {
 void Ps4GameBuilder::set_step(int step, const std::string& name) {
   check_stop();
   lg::info("--- step {} of {}: {}", step, kSteps, name);
+  log_memory();
   std::lock_guard<std::mutex> lock(m_mutex);
   m_status.step = step;
   m_status.step_name = name;
@@ -220,6 +231,7 @@ void Ps4GameBuilder::run() {
     state = BuildState::Failed;
     message = e.what();
   }
+  log_memory();
   lg::info("build of {} ended after {:.0f} s: {} {}", m_game, now_seconds() - m_start,
            state == BuildState::Done      ? "done"
            : state == BuildState::Stopped ? "stopped"
@@ -282,11 +294,13 @@ void Ps4GameBuilder::build() {
   }
 
   set_step(3, "Compiling the game");
-  const auto result = compile(disc, m_game, emitter::InstructionSet::X86,
-                              [this](int done, int total, const std::string&) {
-                                check_stop();
-                                set_progress(done, total);
-                              });
+  const auto result = compile(
+      disc, m_game, emitter::InstructionSet::X86,
+      [this](int done, int total, const std::string&) {
+        check_stop();
+        set_progress(done, total);
+      },
+      false);
   if (result != ExtractorErrorCode::SUCCESS) {
     throw std::runtime_error("Couldn't find the game's sources.");
   }

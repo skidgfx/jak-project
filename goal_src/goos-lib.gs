@@ -511,5 +511,9 @@
 (define *jak1-full-game* (if (user? dass) #t #f))
 (define *default-territory* GAME_TERRITORY_SCEA)
 
+;; whether to build the example custom level for jak 1 (test-zone). It reads every level of the disc
+;; again for a few textures, which takes about 2.5 GB of memory: too much for a build on a PS4.
+(define *jak1-example-level* #t)
+
 ;; whether to enable ps3 test levels for jak 2
 (define USE_PS3_LEVELS #f)

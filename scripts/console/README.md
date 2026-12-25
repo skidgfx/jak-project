@@ -81,8 +81,10 @@ complete, so a build that fails or is stopped leaves an installed game as it was
 `diag/build.log`. A failed assertion in the tools closes the app: `/data/opengoal/<game>/build-running`
 is still there then, and the launcher says so the next time.
 
-For Jak 1 the tools need about 2.8 GB of heap with two levels unpacked at a time, which is why
-`ps4_kit_configure_heap` allows more overflow heaps than the game alone needs. The app restarts
+For Jak 1 the tools need about 2.3 GB of heap, with one level unpacked at a time, which is why
+`ps4_kit_configure_heap` allows more overflow heaps than the game alone needs. The example custom
+level (`test-zone`) is left out (`*jak1-example-level*`): it loads the whole disc again while the
+compiler is in memory, and the PS4 ran out there. `build.log` has the memory in use at each step. The app restarts
 itself before it starts a game that it has just built, to give the game a clean process.
 
 The preview builds too, with the archives in `$OG_BUILD_DATA` (a folder).
