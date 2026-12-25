@@ -2,6 +2,7 @@
 
 #include "common/versions/versions.h"
 
+#include "game/kernel/aot/aot.h"
 #include "game/kernel/common/fileio.h"
 #include "game/kernel/common/kmalloc.h"
 #include "game/kernel/common/kprint.h"
@@ -184,7 +185,10 @@ u64 call_goal(Ptr<Function> f, u64 a, u64 b, u64 c, u64 st, void* offset) {
   void* st_ptr = (void*)st;
 
   [[maybe_unused]] void* fptr = f.c();
-#ifdef __aarch64__
+#ifdef OG_GOAL_AOT
+  (void)st_ptr;
+  return goal_call(a, b, c, aot::native_function(f.offset), 0, offset);
+#elif defined __aarch64__
   // use the executable mapping for the function and GOAL base
   return _call_goal_asm_arm64(a, b, c, (void*)(g_ee_main_mem_exec + f.offset), st_ptr, offset,
                               g_ee_main_mem_exec);
@@ -207,7 +211,10 @@ u64 call_goal_on_stack(Ptr<Function> f, u64 rsp, u64 st, void* offset) {
   void* st_ptr = (void*)st;
 
   [[maybe_unused]] void* fptr = f.c();
-#ifdef __aarch64__
+#ifdef OG_GOAL_AOT
+  (void)st_ptr;
+  return goal_call_on_stack(rsp, aot::native_function(f.offset), 0, offset);
+#elif defined __aarch64__
   return _call_goal_on_stack_asm_arm64(rsp, 0, 0, (void*)(g_ee_main_mem_exec + f.offset), st_ptr,
                                        offset, g_ee_main_mem_exec);
 #elif defined OG_SYSV_X86_64

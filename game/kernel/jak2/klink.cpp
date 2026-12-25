@@ -4,6 +4,7 @@
 #include "common/log/log.h"
 #include "common/symbols.h"
 
+#include "game/kernel/aot/aot.h"
 #include "game/kernel/common/fileio.h"
 #include "game/kernel/common/klink.h"
 #include "game/kernel/common/kmachine.h"

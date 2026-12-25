@@ -5,6 +5,7 @@
 
 #include "common/log/log.h"
 
+#include "game/kernel/aot/aot.h"
 #include "game/kernel/jakx/kfmv.h"
 #include "game/kernel/jakx/kmemcard.h"
 #include "game/kernel/jakx/kscheme.h"
@@ -161,12 +162,12 @@ void network_bootstrap() {
     make_function_symbol_from_c(NETWORK_FUNCTION_NAMES[i], (void*)NETWORK_FUNCTION_STUBS[i]);
   }
   fmv_player_bootstrap();
-  make_function_symbol_from_c("mc-save-common", (void*)MC_save_common);
-  make_function_symbol_from_c("mc-save-patch", (void*)MC_save_patch);
-  make_function_symbol_from_c("mc-save-ghost", (void*)MC_save_ghost);
-  make_function_symbol_from_c("mc-load-common", (void*)MC_load_common);
-  make_function_symbol_from_c("mc-load-patch", (void*)MC_load_patch);
-  make_function_symbol_from_c("mc-load-ghost", (void*)MC_load_ghost);
+  make_function_symbol_from_c("mc-save-common", GOAL_C_FUNC(MC_save_common));
+  make_function_symbol_from_c("mc-save-patch", GOAL_C_FUNC(MC_save_patch));
+  make_function_symbol_from_c("mc-save-ghost", GOAL_C_FUNC(MC_save_ghost));
+  make_function_symbol_from_c("mc-load-common", GOAL_C_FUNC(MC_load_common));
+  make_function_symbol_from_c("mc-load-patch", GOAL_C_FUNC(MC_load_patch));
+  make_function_symbol_from_c("mc-load-ghost", GOAL_C_FUNC(MC_load_ghost));
 }
 
 }  // namespace jakx

@@ -4,10 +4,6 @@
 
 #include <assert.h>
 #include <stdlib.h>
-#ifdef LIBCO_MPROTECT
-  #include <unistd.h>
-  #include <sys/mman.h>
-#endif
 
 #ifdef __cplusplus
 extern "C" {
@@ -17,24 +13,18 @@ static thread_local unsigned long co_active_buffer[64];
 static thread_local cothread_t co_active_handle = 0;
 static void (*co_swap)(cothread_t, cothread_t) = 0;
 
-#ifdef LIBCO_MPROTECT
-  alignas(4096)
-#else
-  section(text)
-#endif
-static const unsigned long co_swap_function[1024] = {
-  0xe8a16ff0,  /* stmia r1!, {r4-r11,sp,lr} */
-  0xe8b0aff0,  /* ldmia r0!, {r4-r11,sp,pc} */
-  0xe12fff1e,  /* bx lr                     */
-};
+/* OpenGOAL: the original version is an array of machine code, and doesn't save d8-d15. */
+__attribute__((naked, target("arm"))) static void co_swap_function(cothread_t to, cothread_t from) {
+  __asm__ volatile(
+    "stmia r1!, {r4-r11,sp,lr}\n"
+    "vstmia r1, {d8-d15}\n"
+    "add r2, r0, #40\n"
+    "vldmia r2, {d8-d15}\n"
+    "ldmia r0, {r4-r11,sp,pc}\n"
+  );
+}
 
 static void co_init() {
-  #ifdef LIBCO_MPROTECT
-  unsigned long addr = (unsigned long)co_swap_function;
-  unsigned long base = addr - (addr % sysconf(_SC_PAGESIZE));
-  unsigned long size = (addr - base) + sizeof co_swap_function;
-  mprotect((void*)base, size, PROT_READ | PROT_EXEC);
-  #endif
 }
 
 cothread_t co_active() {
@@ -46,7 +36,7 @@ cothread_t co_derive(void* memory, unsigned int size, void (*entrypoint)(void)) 
   unsigned long* handle;
   if(!co_swap) {
     co_init();
-    co_swap = (void (*)(cothread_t, cothread_t))co_swap_function;
+    co_swap = co_swap_function;
   }
   if(!co_active_handle) co_active_handle = &co_active_buffer;
 
@@ -55,6 +45,7 @@ cothread_t co_derive(void* memory, unsigned int size, void (*entrypoint)(void)) 
     unsigned long* p = (unsigned long*)((unsigned char*)handle + offset);
     handle[8] = (unsigned long)p;
     handle[9] = (unsigned long)entrypoint;
+    for(int i = 10; i < 26; i++) handle[i] = 0;
   }
 
   return handle;

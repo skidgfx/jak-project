@@ -19,6 +19,16 @@ else()
     set(OG_CONSOLE_BUILD OFF)
 endif()
 
+# 32-bit ARM (PlayStation Vita, or Linux for testing). GOAL code can't be compiled at runtime there:
+# goalc translates it to C (--emit-c), which is built into gk. See game/kernel/aot.
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "^arm(v7.*)?$" AND CMAKE_SIZEOF_VOID_P EQUAL 4)
+    set(OG_ARM32 ON)
+    set(OG_CONSOLE_BUILD ON)
+    message(STATUS "32-bit ARM build: only the game runtime (gk) is built")
+else()
+    set(OG_ARM32 OFF)
+endif()
+
 # Include third-party modules
 set(CMAKE_MODULE_PATH ${PROJECT_SOURCE_DIR}/third-party/cmake/modules/)
 
@@ -129,6 +139,11 @@ elseif(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
     # additional c++ flags for release mode for our projects
     if(CMAKE_BUILD_TYPE MATCHES "Release")
         set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -O3")
+    endif()
+    if(OG_ARM32)
+        string(REPLACE "-mavx" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
+        # -Wpsabi only reports ABI differences with GCC versions from before 7.1
+        set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wno-psabi")
     endif()
     set(THIRDPARTY_IGNORED_WARNINGS "-w")
 elseif(CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang")

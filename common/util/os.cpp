@@ -131,6 +131,12 @@ void setup_cpu_info_linux(CpuInfo& info) {
 #endif
 #endif
 
+#if defined(__arm__)
+  // required for the build
+  info.brand = "ARM";
+  info.has_neon = true;
+#endif
+
 #if defined(__x86_64__)
   int result[4];
   __cpuidex(result, 1, 0);

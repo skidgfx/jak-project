@@ -10,6 +10,7 @@
 #include "common/arm64/encoding.h"
 #include "common/common_types.h"
 
+#include "game/kernel/aot/aot.h"
 #include "game/runtime.h"
 
 #ifdef __APPLE__
@@ -84,7 +85,10 @@ inline int emit_arm64_c_stub(u8* dst, u64 target, u64 trampoline, bool arg3_is_p
  * Emits the host return stub used by GOAL `nothing`.
  */
 inline int emit_return_stub(u8* dst) {
-#ifdef __aarch64__
+#ifdef OG_GOAL_AOT
+  aot::write_descriptor(dst, (void*)+[]() -> u64 { return 0; });
+  return sizeof(GoalFunctionDescriptor);
+#elif defined __aarch64__
   const u32 instr = 0xd65f03c0;  // ret
   memcpy(dst, &instr, 4);
   return 4;
@@ -98,7 +102,9 @@ inline int emit_return_stub(u8* dst) {
  * Emits a GOAL function that returns zero.
  */
 inline int emit_zero_stub(u8* dst) {
-#ifdef __aarch64__
+#ifdef OG_GOAL_AOT
+  return emit_return_stub(dst);
+#elif defined __aarch64__
   // movz x0, #0 followed by ret
   const u32 instrs[2] = {arm64::encode_movz_64(0, 0, 0), 0xd65f03c0};
   memcpy(dst, instrs, 8);

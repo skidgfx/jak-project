@@ -246,7 +246,7 @@ int main(int argc, char** argv) {
   // Figure out if the CPU has AVX2 to enable higher performance AVX2 versions of functions.
   setup_cpu_info();
   // If the CPU doesn't have AVX, GOAL code won't work and we exit.
-  if (!get_cpu_info().has_avx) {
+  if (!get_cpu_info().has_avx && !get_cpu_info().has_neon) {
 // Check if we are on a modern enough version of macOS so that AVX can be
 // emulated via rosetta
 #ifdef __APPLE__

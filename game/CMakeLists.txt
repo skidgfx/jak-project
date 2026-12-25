@@ -20,6 +20,16 @@ if (ARM64_ARCH)
     else ()
         set_source_files_properties(${OG_ASM_FUNCS_FILE} PROPERTIES COMPILE_FLAGS "-g")
     endif ()
+elseif (OG_ARM32)
+    set(OG_ASM_FUNCS_FILE kernel/aot/goal_aot_arm.c kernel/aot/aot_link.cpp
+            kernel/aot/aot_mips2c.cpp)
+    # GOAL code keeps the EE memory base in r10 and the process pointer in r11.
+    set_source_files_properties(kernel/aot/goal_aot_arm.c PROPERTIES COMPILE_OPTIONS
+            "-ffixed-r10;-ffixed-r11;-O2;-fno-strict-aliasing")
+    # these have functions which are called directly by GOAL and read the process pointer.
+    set_source_files_properties(kernel/jak1/kscheme.cpp kernel/jak2/kscheme.cpp
+            kernel/jak3/kscheme.cpp kernel/jakx/kscheme.cpp kernel/aot/aot_mips2c.cpp
+            PROPERTIES COMPILE_OPTIONS "-ffixed-r11")
 else ()
     set(OG_ASM_FUNCS_FILE kernel/asm_funcs_x86_64.asm)
     enable_language(ASM_NASM)
@@ -401,7 +411,7 @@ if (NOT OG_CONSOLE_BUILD)
 endif ()
 if (WIN32)
     target_link_libraries(runtime mman)
-elseif (NOT OG_CONSOLE_BUILD)
+elseif (NOT OG_CONSOLE_BUILD OR (OG_ARM32 AND CMAKE_SYSTEM_NAME STREQUAL "Linux"))
     # on the consoles, threads and dlopen are in libkernel
     target_link_libraries(runtime pthread dl)
 endif ()
@@ -414,6 +424,14 @@ endif ()
 
 add_executable(gk main.cpp)
 target_link_libraries(gk PRIVATE runtime)
+if (OG_ARM32)
+    # library of GOAL code compiled through C, see scripts/console/aot.mk
+    set(GOAL_AOT_LIBRARY "" CACHE FILEPATH "Library with the compiled GOAL code")
+    if (NOT GOAL_AOT_LIBRARY)
+        message(FATAL_ERROR "Set GOAL_AOT_LIBRARY to the library built by scripts/console/aot.mk")
+    endif ()
+    target_link_libraries(runtime ${GOAL_AOT_LIBRARY})
+endif ()
 if (PS4)
     # ps4-kit (included by the top-level CMakeLists.txt): its runtime (heap, stdio locking, file
     # layer, crash log) and eboot.bin packaging; OpenGL through ps4gl.

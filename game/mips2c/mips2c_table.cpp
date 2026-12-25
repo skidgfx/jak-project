@@ -3,6 +3,7 @@
 #include "common/log/log.h"
 #include "common/symbols.h"
 
+#include "game/kernel/aot/aot.h"
 #include "game/kernel/common/codegen.h"
 #include "game/kernel/common/kmalloc.h"
 #include "game/kernel/common/kscheme.h"
@@ -885,7 +886,10 @@ void LinkedFunctionTable::reg(const std::string& name, u64 (*exec)(void*), u32 s
   u8* ptr = jump_to_asm.c();
   int written;
 
-#ifdef __aarch64__
+#ifdef OG_GOAL_AOT
+  aot::write_descriptor(ptr, aot::make_mips2c_function(exec, stack_size));
+  written = sizeof(GoalFunctionDescriptor);
+#elif defined __aarch64__
   // x9 is the target, x10 is the stack size, x17 jumps to the trampoline
   written = emit_arm64_mov64(ptr, 9, (u64)exec);
   written += emit_arm64_mov64(ptr + written, 10, (u64)stack_size);

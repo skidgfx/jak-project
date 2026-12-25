@@ -10,6 +10,7 @@
 #include "common/util/FileUtil.h"
 #include "common/util/Timer.h"
 
+#include "game/kernel/aot/aot.h"
 #include "game/graphics/gfx.h"
 #include "game/graphics/video/VideoDecoder.h"
 #include "game/kernel/common/kscheme.h"
@@ -320,19 +321,19 @@ void kfmv_init_globals() {
 }
 
 void fmv_player_bootstrap() {
-  make_function_symbol_from_c("fmv-get-mem-requirements", (void*)fmv_get_mem_requirements);
-  make_function_symbol_from_c("fmv-player-init", (void*)fmv_player_init);
-  make_function_symbol_from_c("fmv-player-start", (void*)fmv_player_start);
-  make_function_symbol_from_c("fmv-player-stop", (void*)fmv_player_stop);
-  make_function_symbol_from_c("fmv-player-set-pause", (void*)fmv_player_set_pause);
-  make_function_symbol_from_c("fmv-player-work", (void*)fmv_player_work);
-  make_function_symbol_from_c("fmv-player-idle", (void*)fmv_player_idle);
-  make_function_symbol_from_c("fmv-player-set-caption", (void*)fmv_player_set_caption);
-  make_function_symbol_from_c("fmv-player-get-caption", (void*)fmv_player_get_caption);
-  make_function_symbol_from_c("fmv-player-get-texture", (void*)fmv_player_get_texture);
-  make_function_symbol_from_c("fmv-player-rewind", (void*)fmv_player_rewind);
-  make_function_symbol_from_c("fmv-player-terminate", (void*)fmv_player_terminate);
-  make_function_symbol_from_c("__pc-fmv-player-progress", (void*)pc_fmv_player_progress);
+  make_function_symbol_from_c("fmv-get-mem-requirements", GOAL_C_FUNC(fmv_get_mem_requirements));
+  make_function_symbol_from_c("fmv-player-init", GOAL_C_FUNC(fmv_player_init));
+  make_function_symbol_from_c("fmv-player-start", GOAL_C_FUNC(fmv_player_start));
+  make_function_symbol_from_c("fmv-player-stop", GOAL_C_FUNC(fmv_player_stop));
+  make_function_symbol_from_c("fmv-player-set-pause", GOAL_C_FUNC(fmv_player_set_pause));
+  make_function_symbol_from_c("fmv-player-work", GOAL_C_FUNC(fmv_player_work));
+  make_function_symbol_from_c("fmv-player-idle", GOAL_C_FUNC(fmv_player_idle));
+  make_function_symbol_from_c("fmv-player-set-caption", GOAL_C_FUNC(fmv_player_set_caption));
+  make_function_symbol_from_c("fmv-player-get-caption", GOAL_C_FUNC(fmv_player_get_caption));
+  make_function_symbol_from_c("fmv-player-get-texture", GOAL_C_FUNC(fmv_player_get_texture));
+  make_function_symbol_from_c("fmv-player-rewind", GOAL_C_FUNC(fmv_player_rewind));
+  make_function_symbol_from_c("fmv-player-terminate", GOAL_C_FUNC(fmv_player_terminate));
+  make_function_symbol_from_c("__pc-fmv-player-progress", GOAL_C_FUNC(pc_fmv_player_progress));
 }
 
 }  // namespace jakx

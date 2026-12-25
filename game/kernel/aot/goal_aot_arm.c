@@ -88,7 +88,7 @@ __asm__(
     "b goal_asm_return_from_thread\n"
 
     // called by a thread with pp set to the thread.
-    ASM_FUNC("goal_asm_thread_suspend")
+    ASM_FUNC("goal_asm__28method_20thread_suspend_20cpu_thread_29")
     SAVE
     "mov r0, sp\n"
     "bl goal_c_thread_suspend\n"
@@ -96,7 +96,7 @@ __asm__(
     RESTORE_AND_RETURN
 
     // (thread): called by the kernel to start or resume a thread
-    ASM_FUNC("goal_asm_thread_resume")
+    ASM_FUNC("goal_asm__28method_20thread_resume_20cpu_thread_29")
     SAVE
     "mov r1, sp\n"
     "bl goal_c_thread_resume\n"
@@ -106,7 +106,7 @@ __asm__(
     RESTORE_AND_RETURN
 
     // (allocation type name func param-block)
-    ASM_FUNC("goal_asm_new_catch_frame")
+    ASM_FUNC("goal_asm__28method_20new_20catch_frame_29")
     "mov r1, r2\n"
     "mov r2, sp\n"
     SAVE

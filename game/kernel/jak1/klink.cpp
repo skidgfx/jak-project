@@ -3,6 +3,7 @@
 #include "common/log/log.h"
 #include "common/symbols.h"
 
+#include "game/kernel/aot/aot.h"
 #include "game/kernel/common/fileio.h"
 #include "game/kernel/common/klink.h"
 #include "game/kernel/common/kmachine.h"
@@ -550,6 +551,11 @@ void link_control::jak1_finish(bool jump_from_c_to_goal) {
 
     // flush the executable view after relocation
     flush_icache_for_linked_object(ofh);
+
+#ifdef OG_GOAL_AOT
+    aot::link_object(m_object_name, ofh,
+                     [](const char* name) { return jak1::intern_from_c(name).offset; });
+#endif
 
     // setup mips2c functions
     const auto& it = Mips2C::gMips2CLinkCallbacks[GameVersion::Jak1].find(m_object_name);

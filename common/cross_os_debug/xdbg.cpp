@@ -13,7 +13,7 @@
 
 #include "fmt/format.h"
 
-#ifdef __linux
+#if defined(__linux) && defined(__x86_64__)
 #include <fcntl.h>
 #include <unistd.h>
 
@@ -33,7 +33,7 @@
 #endif
 
 namespace xdbg {
-#ifdef __linux
+#if defined(__linux) && defined(__x86_64__)
 
 /*!
  * In Linux, a ThreadID is just the pid_t of the thread.
@@ -725,7 +725,7 @@ bool set_regs_now(const ThreadID& tid, const Regs& out) {
   // todo, set fprs.
   return true;
 }
-#elif defined(__APPLE__) || defined(__FreeBSD__)
+#else
 // macOS and FreeBSD (including the PS4/PS5 builds) have no debugger backend
 ThreadID::ThreadID(const std::string& str) {}
 
