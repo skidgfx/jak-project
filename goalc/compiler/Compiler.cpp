@@ -10,6 +10,7 @@
 #include "common/link_types.h"
 #include "common/util/FileUtil.h"
 
+#include "goalc/compiler/CEmitter.h"
 #include "goalc/compiler/CodeGenerator.h"
 #include "goalc/emitter/InstructionSet.h"
 #include "goalc/make/Tools.h"
@@ -257,7 +258,15 @@ Val* Compiler::compile_error_guard(const goos::Object& code, Env* env) {
   }
 }
 
+void Compiler::set_c_output(const std::string& dir) {
+  m_c_output_dir = dir;
+  m_goos.set_global_variable_by_name("INSTRUCTION_SET", m_goos.intern("c"));
+}
+
 void Compiler::color_object_file(FileEnv* env) {
+  if (!m_c_output_dir.empty()) {
+    return;  // the C compiler does this
+  }
   int num_spills_in_file = 0;
   for (auto& f : env->functions()) {
     AllocationInput input;
@@ -318,6 +327,15 @@ std::vector<u8> Compiler::codegen_object_file(FileEnv* env) {
     auto debug_info = &m_debugger.get_debug_info_for_object(env->name());
     debug_info->clear();
     CodeGenerator gen(env, debug_info, m_version, m_instr_set);
+    if (!m_c_output_dir.empty()) {
+      std::string source;
+      auto data = gen.run_c(&m_ts, &source);
+      const auto path = fs::path(m_c_output_dir) / (c_mangle(env->name()) + ".c");
+      file_util::create_dir_if_needed_for_file(path);
+      file_util::write_text_file(path, source);
+      env->cleanup_after_codegen();
+      return data;
+    }
     bool ok = true;
     auto result = gen.run(&m_ts);
     for (auto& f : env->functions()) {

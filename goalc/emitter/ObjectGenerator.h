@@ -96,6 +96,10 @@ class ObjectGenerator {
                                int offset);
   void link_instruction_to_function(const InstructionRecord& instr,
                                     const FunctionRecord& target_func);
+  // location of a static object in its segment. Only valid after generate_data_v3.
+  int get_static_location(const StaticRecord& rec) const {
+    return m_static_data_by_seg.at(rec.seg).at(rec.static_id).location;
+  }
   ObjectGeneratorStats get_stats() const;
   void count_eliminated_move();
 

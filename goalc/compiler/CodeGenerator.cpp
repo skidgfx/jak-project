@@ -11,7 +11,10 @@
 #include <stdexcept>
 #include <unordered_set>
 
+#include "CEmitter.h"
 #include "IR.h"
+
+#include "common/util/crc32.h"
 
 #include "goalc/debugger/DebugInfo.h"
 #include "goalc/emitter/IGen.h"
@@ -162,6 +165,47 @@ std::vector<u8> CodeGenerator::run(const TypeSystem* ts) {
 
   // generate a v3 object.
   return m_gen.generate_data_v3(ts).to_vector();
+}
+
+std::vector<u8> CodeGenerator::run_c(const TypeSystem* ts, std::string* c_source) {
+  // functions become a descriptor in the object file, which the runtime fills in.
+  std::unordered_set<std::string> function_names;
+  for (auto& f : m_fe->functions()) {
+    if (!function_names.insert(f->name()).second) {
+      throw std::runtime_error(
+          fmt::format("there are two functions with internal names [{}]", f->name()));
+    }
+    auto rec =
+        m_gen.add_function_to_seg(f->segment, &m_debug_info->add_function(f->name(), m_fe->name()));
+    for (int i = 0; i < CEmitter::DESCRIPTOR_SIZE; i++) {
+      m_gen.add_instr_no_ir(rec, InstructionX86(0), InstructionInfo::Kind::PROLOGUE);
+    }
+  }
+
+  for (auto& static_obj : m_fe->statics()) {
+    static_obj->generate(&m_gen);
+  }
+
+  auto data = m_gen.generate_data_v3(ts);
+
+  std::vector<int> offsets;
+  for (auto& f : m_fe->functions()) {
+    offsets.push_back(m_debug_info->function_by_name(f->name()).offset_in_seg);
+  }
+
+  CEmitter emitter(m_fe, m_gen.version());
+  const auto source = emitter.run(m_gen, offsets);
+
+  // the runtime uses the hash to check that the object file and the C code it was built with match.
+  const u32 hash = crc32((const u8*)source.data(), source.size());
+  *c_source = fmt::format("#define GOAL_AOT_HASH 0x{:08x}u\n{}", hash, source);
+  for (size_t i = 0; i < offsets.size(); i++) {
+    auto& seg = data.segment_data.at(m_fe->functions().at(i)->segment);
+    const u32 descriptor[2] = {hash, (u32)i};
+    static_assert(sizeof(descriptor) == CEmitter::DESCRIPTOR_SIZE);
+    memcpy(&seg.at(offsets[i]), descriptor, sizeof(descriptor));
+  }
+  return data.to_vector();
 }
 
 void CodeGenerator::do_function(FunctionEnv* env, int f_idx) {

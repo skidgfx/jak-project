@@ -537,6 +537,9 @@
   ;; temporary, but if this turns out to be false, we will need to change this.
   ;; keep #cond inside the quasiquote so it remains in the macro expansion
   `(#cond
+    ((eq? INSTRUCTION_SET 'c)
+     ;; never returns
+     (return-from-thread))
     ((eq? INSTRUCTION_SET 'arm64)
      ;; branch to return-from-thread through the executable alias
      (rlet ((temp)
@@ -2403,6 +2406,9 @@
        ;; and return (with no deactivate)
        ;; TODO: replace with abandon.
        (#cond
+        ((eq? INSTRUCTION_SET 'c)
+         ;; never returns
+         (return-from-thread))
         ((eq? INSTRUCTION_SET 'arm64)
          (let ((temp (the uint return-from-thread))) (rlet ((xoff :reg exec-off :type uint)) (+! temp xoff) (.jr temp))))
         (#t

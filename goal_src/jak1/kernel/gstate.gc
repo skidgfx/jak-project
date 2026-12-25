@@ -279,6 +279,10 @@ It type checks the arguments for the entry function.
   (format '#t "#<~A ~A @ #x~X>" (-> this type) (-> this name) this)
   this)
 
+;; Only for C code generation: reset the stack, call func with the arguments, and deactivate the process
+;; if it returns.
+(define-extern goal-c-run-state-code (function object object object object function pointer none))
+
 (define-extern enter-state (function object object object object object object object))
 
 (defun enter-state (arg0 arg1 arg2 arg3 arg4 arg5)
@@ -344,6 +348,10 @@ It type checks the arguments for the entry function.
          ;; - make sure that when this code returns, we do a deactivate
          ;; - reset the stack to the top, so we can't just call the code.
          (#cond
+          ((eq? INSTRUCTION_SET 'c)
+           ;; implemented in the runtime, never returns
+           (goal-c-run-state-code arg0 arg1 arg2 arg3 (-> new-state code) (-> pp main-thread stack-top))
+           #f)
           ((eq? INSTRUCTION_SET 'arm64)
            (rlet ((func)
                   (sp :reg sp :type uint)
@@ -420,6 +428,10 @@ It type checks the arguments for the entry function.
          ;; I can't see how this makes a difference, as all non-main threads seem
          ;; temporary, but if this turns out to be false, we will need to change this.
          (#cond
+          ((eq? INSTRUCTION_SET 'c)
+           ;; never returns
+           (return-from-thread)
+           #f)
           ((eq? INSTRUCTION_SET 'arm64)
            ;; branch to return-from-thread through the executable alias
            (rlet ((temp)

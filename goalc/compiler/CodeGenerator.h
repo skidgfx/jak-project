@@ -23,6 +23,11 @@ class CodeGenerator {
                 GameVersion version,
                 emitter::InstructionSet instruction_set);
   std::vector<u8> run(const TypeSystem* ts);
+
+  /*!
+   * Generate an object file with no machine code in it, and C source for the functions.
+   */
+  std::vector<u8> run_c(const TypeSystem* ts, std::string* c_source);
   emitter::ObjectGeneratorStats get_obj_stats() const { return m_gen.get_stats(); }
 
  private:

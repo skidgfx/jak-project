@@ -88,6 +88,8 @@ class Compiler {
   }
   Debugger& get_debugger() { return m_debugger; }
   emitter::InstructionSet instruction_set() const { return m_instr_set; }
+  // Generate C source files in the given folder, instead of machine code.
+  void set_c_output(const std::string& dir);
   listener::Listener& listener() { return m_listener; }
   void poke_target() { m_listener.send_poke(); }
   bool connect_to_target();
@@ -122,6 +124,7 @@ class Compiler {
  private:
   GameVersion m_version;
   emitter::InstructionSet m_instr_set;
+  std::string m_c_output_dir;  // empty to generate machine code
   TypeSystem m_ts;
   std::unique_ptr<GlobalEnv> m_global_env = nullptr;
   std::unique_ptr<None> m_none = nullptr;

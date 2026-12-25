@@ -48,6 +48,8 @@ int main(int argc, char** argv) {
   std::string instr_set_name = "x86";
 #endif
 
+  std::string c_output_dir;
+
   // TODO - a lot of these flags could be deprecated and moved into `repl-config.json`
   CLI::App app{"OpenGOAL Compiler / REPL"};
   app.add_option("-c,--cmd", cmd, "Specify a command to run, no REPL is launched in this mode");
@@ -66,6 +68,9 @@ int main(int argc, char** argv) {
   app.add_option("--iso-path", iso_path_override, "Specify the location of the 'iso_data/' folder");
   app.add_option("--instruction-set", instr_set_name,
                  "Select the x86 or ARM64 code generation backend.");
+  app.add_option("--emit-c", c_output_dir,
+                 "Generate C source files in this folder instead of machine code, for targets "
+                 "without a code generation backend.");
   define_common_cli_arguments(app);
   app.validate_positionals();
   CLI11_PARSE(app, argc, argv);
@@ -129,6 +134,9 @@ int main(int argc, char** argv) {
   try {
     if (!cmd.empty()) {
       compiler = std::make_unique<Compiler>(game_version, instr_set);
+      if (!c_output_dir.empty()) {
+        compiler->set_c_output(c_output_dir);
+      }
       compiler->run_front_end_on_string(cmd);
       return 0;
     }

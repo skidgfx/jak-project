@@ -55,7 +55,11 @@
 (defconstant PROCESS_STACK_SIZE (#if PC_PORT #x6000 #x1c00))
 
 ;; default size of stack to backup for a process
-(defconstant PROCESS_STACK_SAVE_SIZE 256)
+(defconstant PROCESS_STACK_SAVE_SIZE
+  (#if (eq? INSTRUCTION_SET 'c)
+    ;; the C compiler can use a bit more stack
+    512
+    256))
 
 ;; the size of the shared heap used by dynamically sized processes
 (#if PC_BIG_MEMORY
