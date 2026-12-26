@@ -160,7 +160,11 @@ class Merc2 {
   std::vector<ModBuffers> m_mod_vtx_buffers;
   u32 m_next_mod_vtx_buffer = 0;
 
+#ifdef __vita__
+  static constexpr int MAX_MOD_VTX = 8192;  // the largest effect of jak 1 has 3372
+#else
   static constexpr int MAX_MOD_VTX = UINT16_MAX;
+#endif
   std::vector<tfrag3::MercVertex> m_mod_vtx_temp;
 
   struct UnpackTempVtx {

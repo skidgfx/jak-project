@@ -148,6 +148,11 @@ void Tie3::load_from_fr3_data(const LevelData* loader_data) {
                              (void*)offsetof(tfrag3::PreloadedVertex, color_index)  // offset (0)
       );
 
+#ifdef OG_GLES_SHADERS
+      // the shader unpacks the 10-bit values
+      glVertexAttribPointer(3, 4, GL_UNSIGNED_BYTE, GL_FALSE, sizeof(tfrag3::PreloadedVertex),
+                            (void*)offsetof(tfrag3::PreloadedVertex, nor));
+#else
       glVertexAttribPointer(3,                                // location 1 in the shader
                             4,                                // 3 values per vert
                             GL_INT_2_10_10_10_REV,            // floats
@@ -155,6 +160,7 @@ void Tie3::load_from_fr3_data(const LevelData* loader_data) {
                             sizeof(tfrag3::PreloadedVertex),  // stride
                             (void*)offsetof(tfrag3::PreloadedVertex, nor)  // offset (0)
       );
+#endif
 
       glVertexAttribPointer(4,                                           // location 1 in the shader
                             4,                                           // 3 values per vert

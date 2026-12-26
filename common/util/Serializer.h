@@ -52,6 +52,15 @@ class Serializer {
     memcpy(m_data, data, size);
   }
 
+  /*!
+   * Construct a serializer that reads from the given data, and takes ownership of it.
+   */
+  explicit Serializer(std::vector<u8>&& data)
+      : m_owned_data(std::move(data)),
+        m_data(m_owned_data.data()),
+        m_size(m_owned_data.size()),
+        m_writing(false) {}
+
   // don't allow copying, assigning, or move constructing.
   Serializer(const Serializer& other) = delete;
   Serializer& operator=(const Serializer& other) = delete;
@@ -63,18 +72,22 @@ class Serializer {
       return *this;
     }
 
+    free_data();
+    // moving a vector doesn't change the address of its data.
+    m_owned_data = std::move(other.m_owned_data);
     m_data = other.m_data;
     m_size = other.m_size;
     m_offset = other.m_offset;
     m_writing = other.m_writing;
 
+    other.m_owned_data.clear();
     other.m_data = nullptr;
     other.m_size = 0;
 
     return *this;
   }
 
-  ~Serializer() { free(m_data); }
+  ~Serializer() { free_data(); }
 
   /*!
    * Save or load the thing pointed to by ptr.
@@ -116,9 +129,9 @@ class Serializer {
   void from_str(std::string* str) {
     // size, then data.
     if (is_loading()) {
-      str->resize(load<size_t>());
+      str->resize(load<u64>());
     } else {
-      save<size_t>(str->size());
+      save<u64>(str->size());
     }
     from_raw_data(str->data(), str->size());
   }
@@ -149,18 +162,18 @@ class Serializer {
   template <typename T>
   void from_pod_vector(std::vector<T>* vec) {
     if (is_saving()) {
-      save<size_t>(vec->size());
+      save<u64>(vec->size());
     } else {
-      vec->resize(load<size_t>());
+      vec->resize(load<u64>());
     }
     from_raw_data(vec->data(), sizeof(T) * vec->size());
   }
 
   void from_string_vector(std::vector<std::string>* vec) {
     if (is_saving()) {
-      save<size_t>(vec->size());
+      save<u64>(vec->size());
     } else {
-      vec->resize(load<size_t>());
+      vec->resize(load<u64>());
     }
     for (auto& str : *vec) {
       from_str(&str);
@@ -207,6 +220,12 @@ class Serializer {
   size_t data_size() const { return m_size; }
 
  private:
+  void free_data() {
+    if (m_owned_data.empty()) {
+      free(m_data);
+    }
+  }
+
   /*!
    * Main function to read and write the buffer.
    */
@@ -226,6 +245,7 @@ class Serializer {
     m_offset += size;
   }
 
+  std::vector<u8> m_owned_data;  // empty if m_data was allocated with malloc
   u8* m_data = nullptr;
   size_t m_size = 0;
   size_t m_offset = 0;

@@ -74,7 +74,11 @@ class TFragment : public BucketRenderer {
   void update_load(const std::vector<tfrag3::TFragmentTreeKind>& tree_kinds,
                    const LevelData* loader_data);
 
+#ifdef __vita__
+  int lod() const { return 0; }  // the others aren't loaded
+#else
   int lod() const { return Gfx::g_global_settings.lod_tfrag; }
+#endif
   struct DebugVertex {
     math::Vector3f position;
     math::Vector4f rgba;

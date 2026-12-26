@@ -10,6 +10,10 @@ add_executable(dgo_packer
         dgo_packer.cpp)
 target_link_libraries(dgo_packer common)
 
+add_executable(shrink_fr3_for_vita
+        shrink_fr3_for_vita.cpp)
+target_link_libraries(shrink_fr3_for_vita common libzstd_static)
+
 add_executable(memory_dump_tool
         memory_dump_tool/main.cpp)
 target_link_libraries(memory_dump_tool common decomp)

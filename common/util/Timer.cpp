@@ -54,5 +54,5 @@ int64_t Timer::getNs() const {
   clock_gettime_monotonic(&now);
 #endif
   return (int64_t)(now.tv_nsec - _startTime.tv_nsec) +
-         1000000000 * (now.tv_sec - _startTime.tv_sec);
+         (int64_t)1000000000 * (now.tv_sec - _startTime.tv_sec);
 }

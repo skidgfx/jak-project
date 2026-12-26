@@ -593,8 +593,8 @@ class HfragLoaderStage : public LoaderStage {
     if (!m_vtx_uploaded) {
       u32 start = m_idx;
       m_idx = std::min(start + 32768, (u32)data.lev_data->level->hfrag.indices.size());
-      glBindBuffer(GL_ARRAY_BUFFER, data.lev_data->hfrag_indices);
-      glBufferSubData(GL_ARRAY_BUFFER, start * sizeof(u32), (m_idx - start) * sizeof(u32),
+      glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, data.lev_data->hfrag_indices);
+      glBufferSubData(GL_ELEMENT_ARRAY_BUFFER, start * sizeof(u32), (m_idx - start) * sizeof(u32),
                       data.lev_data->level->hfrag.indices.data() + start);
       if (m_idx != data.lev_data->level->hfrag.indices.size()) {
         return false;
@@ -658,8 +658,8 @@ bool MercLoaderStage::run(Timer& /*timer*/, LoaderInput& data) {
   if (!m_vtx_uploaded) {
     u32 start = m_idx;
     m_idx = std::min(start + 32768, (u32)data.lev_data->level->merc_data.indices.size());
-    glBindBuffer(GL_ARRAY_BUFFER, data.lev_data->merc_indices);
-    glBufferSubData(GL_ARRAY_BUFFER, start * sizeof(u32), (m_idx - start) * sizeof(u32),
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, data.lev_data->merc_indices);
+    glBufferSubData(GL_ELEMENT_ARRAY_BUFFER, start * sizeof(u32), (m_idx - start) * sizeof(u32),
                     data.lev_data->level->merc_data.indices.data() + start);
     if (m_idx != data.lev_data->level->merc_data.indices.size()) {
       return false;

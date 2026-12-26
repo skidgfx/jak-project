@@ -54,11 +54,22 @@ Shader::Shader(const std::string& shader_name, GameVersion version) : m_name(sha
 
   // read the shader source
 #ifdef OG_GLES_SHADERS
+#ifdef __vita__
+  const auto shader_path = "app0:shaders/" + shader_name;
+#else
   const auto shader_path = file_util::get_file_path({shader_folder, "vita", shader_name});
+#endif
   if (!file_util::file_exists(shader_path + ".vert")) {
     // not needed for jak 1. This is only an error if it is used.
     return;
   }
+#ifdef __vita__
+  if (!vita_gl::can_draw()) {
+    m_is_okay = true;
+    return;
+  }
+  lg::info("Compiling shader {}, this is slow the first time", shader_name);
+#endif
 #else
   const auto shader_path = file_util::get_file_path({shader_folder, shader_name});
 #endif
@@ -130,7 +141,12 @@ Shader::Shader(const std::string& shader_name, GameVersion version) : m_name(sha
     std::string uniformName = "tex_T" + std::to_string(i);
     GLint texLoc = glGetUniformLocation(m_program, uniformName.c_str());
     if (texLoc != -1) {
+#ifdef __vita__
+      // There are only 16 units, see also vita_gl::active_texture.
+      glUniform1i(texLoc, i >= 16 ? i - 9 : i);
+#else
       glUniform1i(texLoc, i);
+#endif
     }
   }
   // assuming that the bones uniform block is always using binding point 1

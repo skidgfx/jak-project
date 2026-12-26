@@ -7,8 +7,15 @@
 constexpr int OCEAN_TEX_TBP_JAK1 = 8160;  // todo
 constexpr int OCEAN_TEX_TBP_JAK2 = 672;
 
+#ifdef __vita__
+// vitaGL can't render to mipmaps
+constexpr bool CAN_RENDER_MIPMAPS = false;
+#else
+constexpr bool CAN_RENDER_MIPMAPS = true;
+#endif
+
 OceanTexture::OceanTexture(bool generate_mipmaps)
-    : m_generate_mipmaps(generate_mipmaps),
+    : m_generate_mipmaps(generate_mipmaps && CAN_RENDER_MIPMAPS),
       m_result_texture(TEX0_SIZE,
                        TEX0_SIZE,
                        GL_UNSIGNED_INT_8_8_8_8_REV,

@@ -16,6 +16,10 @@ void to_json(json& j, const GPUTestOutput& obj) {
 GPUTestOutput run_gpu_test(const std::string& test_type) {
   lg::info("Running GPU Test - {}", test_type);
   GPUTestOutput output = {false, "", ""};
+#ifdef __vita__
+  // The test is only used by the launcher on PC.
+  output.error = "Not supported";
+#else
   if (test_type == "opengl") {
     if (!SDL_Init(SDL_INIT_VIDEO)) {
       output = {false, "SDL initialization failed",
@@ -62,6 +66,7 @@ GPUTestOutput run_gpu_test(const std::string& test_type) {
   } else {
     lg::error("Invalid GPU test type - {}", test_type);
   }
+#endif
   return output;
 }
 };  // namespace tests

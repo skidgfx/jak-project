@@ -11,6 +11,48 @@
 
 #include "third-party/imgui/imgui.h"
 
+#ifdef __vita__
+namespace {
+/*!
+ * Remove the parts of a level that aren't drawn on the PS Vita: the collision, which is only for
+ * debugging, and all levels of detail except for the best one.
+ */
+void remove_unused_data(tfrag3::Level& level) {
+  level.collision.vertices = {};
+  for (size_t geo = 1; geo < level.tfrag_trees.size(); geo++) {
+    level.tfrag_trees[geo] = {};
+  }
+  for (size_t geo = 1; geo < level.tie_trees.size(); geo++) {
+    level.tie_trees[geo] = {};
+  }
+}
+
+/*!
+ * Remove the copy of the data which is now in OpenGL buffers and textures.
+ */
+void remove_uploaded_data(tfrag3::Level& level) {
+  for (auto& tex : level.textures) {
+    tex.data = {};
+  }
+  for (auto& geo : level.tfrag_trees) {
+    for (auto& tree : geo) {
+      tree.unpacked.vertices = {};
+    }
+  }
+  for (auto& geo : level.tie_trees) {
+    for (auto& tree : geo) {
+      tree.unpacked.vertices = {};
+    }
+  }
+  for (auto& tree : level.shrub_trees) {
+    tree.unpacked.vertices = {};
+  }
+  level.merc_data.vertices = {};
+  level.merc_data.indices = {};
+}
+}  // namespace
+#endif
+
 Loader::Loader(const fs::path& base_path, int max_levels)
     : m_base_path(base_path), m_max_levels(max_levels) {
   m_loader_thread = std::thread(&Loader::loader_thread, this);
@@ -244,6 +286,7 @@ void Loader::loader_thread() {
       prof().begin_event("decompress-file");
       Timer decomp_timer;
       auto decomp_data = compression::decompress_zstd(data.data(), data.size());
+      data = {};  // save memory
       double decomp_time = decomp_timer.getSeconds();
       prof().end_event();
 
@@ -251,8 +294,13 @@ void Loader::loader_thread() {
       prof().begin_event("deserialize");
       Timer import_timer;
       auto result = std::make_unique<tfrag3::Level>();
-      Serializer ser(decomp_data.data(), decomp_data.size());
-      result->serialize(ser);
+      {
+        Serializer ser(std::move(decomp_data));
+        result->serialize(ser);
+      }
+#ifdef __vita__
+      remove_unused_data(*result);
+#endif
       double import_time = import_timer.getSeconds();
       prof().end_event();
 
@@ -309,9 +357,12 @@ const tfrag3::Level& Loader::load_common(TexturePool& tex_pool, const std::strin
   auto data = file_util::read_binary_file(m_base_path / fmt::format("{}.fr3", name));
 
   auto decomp_data = compression::decompress_zstd(data.data(), data.size());
-  Serializer ser(decomp_data.data(), decomp_data.size());
+  data = {};  // save memory
   m_common_level.level = std::make_unique<tfrag3::Level>();
-  m_common_level.level->serialize(ser);
+  {
+    Serializer ser(std::move(decomp_data));
+    m_common_level.level->serialize(ser);
+  }
   for (auto& tex : m_common_level.level->textures) {
     m_common_level.textures.push_back(add_texture(tex_pool, tex, true));
   }
@@ -326,6 +377,9 @@ const tfrag3::Level& Loader::load_common(TexturePool& tex_pool, const std::strin
   while (!done) {
     done = mls.run(tim, input);
   }
+#ifdef __vita__
+  remove_uploaded_data(*m_common_level.level);
+#endif
   return *m_common_level.level;
 }
 
@@ -516,6 +570,9 @@ void Loader::update(TexturePool& texture_pool) {
 
       if (done) {
         auto evt = scoped_prof("finish-stages");
+#ifdef __vita__
+        remove_uploaded_data(*lev->level);
+#endif
         lk.lock();
         m_loaded_tfrag3_levels[name] = std::move(lev);
         m_initializing_tfrag3_levels.erase(it);

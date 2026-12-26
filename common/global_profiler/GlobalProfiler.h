@@ -35,7 +35,11 @@ class GlobalProfiler {
 
  private:
   std::atomic_bool m_enabled = false;
+#ifdef __vita__
+  size_t m_max_events = 256;  // save memory
+#else
   size_t m_max_events = 65536;
+#endif
   u64 m_t0 = 0;
   std::atomic_size_t m_next_idx = 0;
   std::vector<ProfNode> m_nodes;

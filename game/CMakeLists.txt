@@ -402,8 +402,12 @@ set(RUNTIME_SOURCE
 
 add_subdirectory(sound)
 
+if (NOT VITA)
+    set(GLAD_SOURCE "../third-party/glad/src/glad.c")
+endif ()
+
 # we build the runtime as a static library.
-add_library(runtime STATIC ${RUNTIME_SOURCE} "../third-party/glad/src/glad.c")
+add_library(runtime STATIC ${RUNTIME_SOURCE} ${GLAD_SOURCE})
 
 target_link_libraries(runtime common fmt SDL3::SDL3 imgui discord-rpc sound stb_image libco)
 if (NOT OG_CONSOLE_BUILD)
@@ -440,19 +444,28 @@ endif ()
 if (VITA)
     include("${VITASDK}/share/vita.cmake" REQUIRED)
     set(VITA_SAMPLES ${VITASDK}/share/gcc-arm-vita-eabi/samples/common)
-    target_sources(gk PRIVATE system/vita/vita_main.cpp system/vita/posix_stubs.c ${VITA_SAMPLES}/debugScreen.c)
+    # vitaGL, built with the options in scripts/console/README.md
+    set(VITAGL_DIR "" CACHE PATH "Folder of the vitaGL source code, with libvitaGL.a")
+    if (NOT VITAGL_DIR)
+        message(FATAL_ERROR "Set VITAGL_DIR to the folder with vitaGL")
+    endif ()
+    target_include_directories(runtime PUBLIC ${VITAGL_DIR}/source)
+    target_sources(gk PRIVATE system/vita/vita_main.cpp system/vita/vita_gl.cpp system/vita/posix_stubs.c ${VITA_SAMPLES}/debugScreen.c)
     target_include_directories(gk PRIVATE ${VITA_SAMPLES})
-    target_link_libraries(gk PRIVATE -pthread SceDisplay_stub ScePower_stub)
+    target_link_libraries(gk PRIVATE -pthread ${VITAGL_DIR}/libvitaGL.a
+            vitashark mathneon SceShaccCgExt taihen_stub SceShaccCg_stub SceKernelDmacMgr_stub SceGxm_stub
+            SceCommonDialog_stub SceAppMgr_stub SceDisplay_stub ScePower_stub)
+    target_link_options(gk PRIVATE -Wl,--wrap=sceClibPrintf -Wl,-T,${CMAKE_CURRENT_SOURCE_DIR}/system/vita/gap.ld)
     # extended memory mode, 365 MB for the program
     set(VITA_MKSFOEX_FLAGS "${VITA_MKSFOEX_FLAGS} -d ATTRIBUTE2=12")
     vita_create_self(eboot.bin gk UNSAFE)
     set(VITA_GAME_DATA "" CACHE PATH "Folder to put in the VPK as data/")
-    set(VITA_VPK_FILES "")
+    set(VITA_VPK_FILES FILE ${CMAKE_CURRENT_SOURCE_DIR}/graphics/opengl_renderer/shaders/vita shaders)
     if (VITA_GAME_DATA)
         list(APPEND VITA_VPK_FILES FILE ${VITA_GAME_DATA} data)
     endif ()
     vita_create_vpk(opengoal.vpk "JAKG00001" eboot.bin
-            VERSION "00.01" NAME "OpenGOAL Jak 1 (test)" ${VITA_VPK_FILES})
+            VERSION "00.01" NAME "OpenGOAL Jak 1" ${VITA_VPK_FILES})
 endif ()
 if (PS4)
     # ps4-kit (included by the top-level CMakeLists.txt): its runtime (heap, stdio locking, file

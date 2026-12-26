@@ -17,10 +17,11 @@
 
 #ifdef OG_GLES_SHADERS
 
-// Integer attributes are converted to floats.
+// Integer attributes are converted to floats. There are no 32-bit integers, but they are only used
+// for small numbers, so the lower half is enough.
 #undef glVertexAttribIPointer
 #define glVertexAttribIPointer(index, size, type, stride, pointer) \
-  glVertexAttribPointer(index, size, type, GL_FALSE, stride, pointer)
+  glVertexAttribPointer(index, size, (type) == GL_INT ? GL_SHORT : (type), GL_FALSE, stride, pointer)
 
 #undef glUniform1ui
 #define glUniform1ui(location, value) glUniform1i(location, value)

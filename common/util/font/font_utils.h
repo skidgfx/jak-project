@@ -1,6 +1,8 @@
 #pragma once
 
 #include <map>
+#include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -51,10 +53,20 @@ enum class GameTextVersion {
 class GameTextFontBank {
   GameTextVersion m_version;  // the version of the game text. we determine this ourselves.
 
-  Trie<EncodeInfo> m_encode_to_utf8_trie;
-  Trie<EncodeInfo> m_encode_to_game_trie;
-  Trie<ReplaceInfo> m_replace_to_utf8_trie;
-  Trie<ReplaceInfo> m_replace_to_game_trie;
+  std::vector<EncodeInfo>* m_encode_info;
+  std::vector<ReplaceInfo>* m_replace_info;
+
+  // Insert the encode and replacement info into a Trie, much faster lookups that way.
+  // They need a lot of memory, so they are only created if the font bank is used.
+  struct Tries {
+    Trie<EncodeInfo> encode_to_utf8;
+    Trie<EncodeInfo> encode_to_game;
+    Trie<ReplaceInfo> replace_to_utf8;
+    Trie<ReplaceInfo> replace_to_game;
+  };
+  mutable std::unique_ptr<Tries> m_tries;
+  mutable std::once_flag m_tries_once;
+  const Tries& tries() const;
 
   std::unordered_set<char>* m_passthrus;
   // jamo=>6 orientations with their drawing info

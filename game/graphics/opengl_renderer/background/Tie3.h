@@ -84,7 +84,11 @@ class Tie3 : public BucketRenderer {
     u32 pad2[3];
   } m_wind_data;
 
+#ifdef __vita__
+  int lod() const { return 0; }  // the others aren't loaded
+#else
   int lod() const { return Gfx::g_global_settings.lod_tie; }
+#endif
 
  private:
   void load_from_fr3_data(const LevelData* loader_data);

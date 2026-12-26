@@ -43,6 +43,7 @@ namespace {
 std::string g_current_renderer;
 }
 
+#ifndef __vita__
 /*!
  * OpenGL Error callback. If we do something invalid, this will be called.
  */
@@ -68,6 +69,7 @@ void GLAPIENTRY opengl_error_callback(GLenum source,
     // ASSERT(false);
   }
 }
+#endif
 
 OpenGLRenderer::OpenGLRenderer(std::shared_ptr<TexturePool> texture_pool,
                                std::shared_ptr<Loader> loader,
@@ -77,7 +79,7 @@ OpenGLRenderer::OpenGLRenderer(std::shared_ptr<TexturePool> texture_pool,
       m_version(version) {
   // requires OpenGL 4.3
 // On the PS4 every debug message goes to the system log, which is slow enough to lag the game
-#if !defined(__APPLE__) && !defined(OG_PLATFORM_PS4)
+#if !defined(__APPLE__) && !defined(OG_PLATFORM_PS4) && !defined(__vita__)
   // setup OpenGL errors
   glEnable(GL_DEBUG_OUTPUT);
   glDebugMessageCallback(opengl_error_callback, nullptr);
@@ -146,7 +148,13 @@ OpenGLRenderer::OpenGLRenderer(std::shared_ptr<TexturePool> texture_pool,
   }
 
   m_merc2 = std::make_shared<Merc2>(m_render_state.shaders, anim_slot_array());
+#ifdef __vita__
+  // save memory. This is still a few times more than what's used in jak 1.
+  constexpr int kGenericVertices = 100000;
+  m_generic2 = std::make_shared<Generic2>(m_render_state.shaders, kGenericVertices);
+#else
   m_generic2 = std::make_shared<Generic2>(m_render_state.shaders);
+#endif
 
   // initialize all renderers
   auto p = scoped_prof("init-bucket-renderers");
@@ -1211,9 +1219,18 @@ void OpenGLRenderer::init_bucket_renderers_jak1() {
 
   init_bucket_renderer<Sprite3>("sprite", BucketCategory::SPRITE, BucketId::SPRITE);  // 66
 
-  init_bucket_renderer<DirectRenderer>("debug", BucketCategory::OTHER, BucketId::DEBUG, 0x20000);
+#ifdef __vita__
+  // the normal sizes need 100 MB of memory. A full batch is drawn, so smaller ones also work.
+  constexpr int kDebugBatchSize = 0x800;
+  constexpr int kDebugNoZbufBatchSize = 0x800;
+#else
+  constexpr int kDebugBatchSize = 0x20000;
+  constexpr int kDebugNoZbufBatchSize = 0x8000;
+#endif
+  init_bucket_renderer<DirectRenderer>("debug", BucketCategory::OTHER, BucketId::DEBUG,
+                                       kDebugBatchSize);
   init_bucket_renderer<DirectRenderer>("debug-no-zbuf", BucketCategory::OTHER,
-                                       BucketId::DEBUG_NO_ZBUF, 0x8000);
+                                       BucketId::DEBUG_NO_ZBUF, kDebugNoZbufBatchSize);
   // an extra custom bucket!
   init_bucket_renderer<DirectRenderer>("subtitle", BucketCategory::OTHER, BucketId::SUBTITLE, 6000);
 

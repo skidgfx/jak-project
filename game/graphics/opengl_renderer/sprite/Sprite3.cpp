@@ -34,7 +34,11 @@ u32 process_sprite_chunk_header(DmaFollower& dma) {
   return header[0];
 }
 
+#ifdef __vita__
+constexpr int SPRITE_RENDERER_MAX_SPRITES = 1920;  // save memory. A full batch is drawn.
+#else
 constexpr int SPRITE_RENDERER_MAX_SPRITES = 1920 * 12;
+#endif
 }  // namespace
 
 Sprite3::Sprite3(const std::string& name, int my_id)

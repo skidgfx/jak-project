@@ -48,6 +48,11 @@
 
 constexpr bool run_dma_copy = false;
 
+#ifdef __vita__
+constexpr int VITA_WIDTH = 960;
+constexpr int VITA_HEIGHT = 544;
+#endif
+
 constexpr PerGameVersion<int> fr3_level_count(jak1::LEVEL_TOTAL,
                                               jak2::LEVEL_TOTAL,
                                               jak3::LEVEL_TOTAL,
@@ -155,6 +160,7 @@ static void gl_exit() {
   gl_inited = false;
 }
 
+#ifndef __vita__
 static void init_imgui(SDL_Window* window,
                        SDL_GLContext gl_context,
                        const std::string& glsl_version) {
@@ -189,6 +195,7 @@ static void init_imgui(SDL_Window* window,
   // set up the renderer
   ImGui_ImplOpenGL3_Init(glsl_version.c_str());
 }
+#endif
 
 static std::shared_ptr<GfxDisplay> gl_make_display(int width,
                                                    int height,
@@ -199,9 +206,14 @@ static std::shared_ptr<GfxDisplay> gl_make_display(int width,
   // Setup the window
   prof().instant_event("ROOT");
   prof().begin_event("startup::sdl::create_window");
+#ifdef __vita__
+  // SDL is only used for the controls. OpenGL doesn't know about its window.
+  SDL_Window* window = SDL_CreateWindow(title, VITA_WIDTH, VITA_HEIGHT, 0);
+#else
   SDL_Window* window =
       SDL_CreateWindow(title, width, height,
                        SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+#endif
   prof().end_event();
   if (!window) {
     sdl_util::log_error("gl_make_display failed - Could not create display window");
@@ -212,6 +224,16 @@ static std::shared_ptr<GfxDisplay> gl_make_display(int width,
     return NULL;
   }
 
+#ifdef __vita__
+  SDL_GLContext gl_context = nullptr;
+  vita_gl::init(VITA_WIDTH, VITA_HEIGHT);
+  if (!gl_inited) {
+    g_gfx_data = std::make_unique<GraphicsData>(game_version);
+    gl_inited = true;
+  }
+  // imgui has no window, but some settings are read from it.
+  ImGui::CreateContext();
+#else
   // Make an OpenGL Context
   prof().begin_event("startup::sdl::create_context");
   SDL_GLContext gl_context = SDL_GL_CreateContext(window);
@@ -301,11 +323,18 @@ static std::shared_ptr<GfxDisplay> gl_make_display(int width,
     }
   }
 
+#endif
+
   prof().begin_event("startup::sdl::create_GLDisplay");
   auto display = std::make_shared<GLDisplay>(window, gl_context, is_main);
+#ifdef __vita__
+  display->set_imgui_visible(false);
+#else
   display->set_imgui_visible(Gfx::g_debug_settings.show_imgui);
+#endif
   prof().end_event();
 
+#ifndef __vita__
   {
     auto p = scoped_prof("startup::sdl::init_imgui");
     // setup imgui
@@ -315,6 +344,7 @@ static std::shared_ptr<GfxDisplay> gl_make_display(int width,
     init_imgui(window, gl_context, "#version 430");
 #endif
   }
+#endif
 
   return std::static_pointer_cast<GfxDisplay>(display);
 }
@@ -454,11 +484,15 @@ GLDisplay::~GLDisplay() {
   ImGuiIO& io = ImGui::GetIO();
   io.IniFilename = nullptr;
   io.LogFilename = nullptr;
+#ifndef __vita__
   ImGui_ImplOpenGL3_Shutdown();
   ImGui_ImplSDL3_Shutdown();
+#endif
   ImGui::DestroyContext();
   // Cleanup SDL
+#ifndef __vita__
   SDL_GL_DestroyContext(m_gl_context);
+#endif
   SDL_DestroyWindow(m_window);
   // cleanup SDL related sub-systems before we quit SDL
   if (m_display_manager) {
@@ -588,12 +622,14 @@ void GLDisplay::process_sdl_events() {
       auto p = scoped_prof("sdl-display-manager");
       m_display_manager->process_sdl_event(evt);
     }
+#ifndef __vita__
     if (!m_should_quit) {
       {
         auto p = scoped_prof("imgui-sdl-process");
         ImGui_ImplSDL3_ProcessEvent(&evt);
       }
     }
+#endif
     {
       auto p = scoped_prof("sdl-input-monitor-process-event");
       m_input_manager->process_sdl_event(evt);
@@ -638,6 +674,7 @@ void GLDisplay::render() {
     m_input_manager->process_ee_events();
   }
 
+#ifndef __vita__
   // imgui start of frame
   {
     auto p = scoped_prof("imgui-new-frame");
@@ -645,6 +682,7 @@ void GLDisplay::render() {
     ImGui_ImplSDL3_NewFrame();
     ImGui::NewFrame();
   }
+#endif
 
   // framebuffer size
   int fbuf_w, fbuf_h;
@@ -666,6 +704,7 @@ void GLDisplay::render() {
     get_display_manager()->set_game_size(Gfx::g_global_settings.lbox_w,
                                          Gfx::g_global_settings.lbox_h);
 
+#ifndef __vita__
     // draw splash screen on startup if requested
     if (SplashScreen && DiskBoot && !m_splash_program) {
       init_splash();
@@ -674,6 +713,7 @@ void GLDisplay::render() {
         SplashTimer.getSeconds() < SPLASH_SCREEN_TIME) {
       draw_splash(fbuf_w, fbuf_h);
     }
+#endif
 
     render_game_frame(
         game_res_w, game_res_h, fbuf_w, fbuf_h, Gfx::g_global_settings.lbox_w,
@@ -687,6 +727,7 @@ void GLDisplay::render() {
     }
   }
 
+#ifndef __vita__
   // render debug
   if (is_imgui_visible()) {
     auto p = scoped_prof("debug-gui");
@@ -697,6 +738,7 @@ void GLDisplay::render() {
     ImGui::Render();
     ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
   }
+#endif
 
   // actual vsync
   g_gfx_data->debug_gui.finish_frame();
@@ -709,7 +751,11 @@ void GLDisplay::render() {
 
   {
     auto p = scoped_prof("swap-buffers");
+#ifdef __vita__
+    vita_gl::swap_buffers();
+#else
     SDL_GL_SwapWindow(m_window);
+#endif
   }
 
   // actually wait for vsync
@@ -722,7 +768,9 @@ void GLDisplay::render() {
     Gfx::g_global_settings.old_vsync = Gfx::g_global_settings.vsync;
     // NOTE - -1 can be used for adaptive vsync, maybe useful for Jak 2+?
     // https://wiki.libsdl.org/SDL3/SDL_GL_SetSwapInterval
+#ifndef __vita__
     SDL_GL_SetSwapInterval(Gfx::g_global_settings.vsync);
+#endif
   }
 
   // Start timing for the next frame.

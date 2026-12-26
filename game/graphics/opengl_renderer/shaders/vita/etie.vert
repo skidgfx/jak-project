@@ -1,5 +1,5 @@
 attribute vec3 position_in;  // 0
-attribute vec3 normal;       // 3
+attribute vec4 normal_in;    // 3, 10 bits per component
 attribute vec4 proto_tint;   // 4
 
 uniform vec4 envmap_tod_tint;
@@ -10,7 +10,26 @@ uniform mat4 cam_no_persp;
 varying vec4 fragment_color;
 varying vec3 tex_coord;  // z is the fog, unused
 
+float signed_10_bits(float value) {
+  if (value > 511.5) {
+    value = value - 1024.0;
+  }
+  return value / 511.0;
+}
+
+vec3 unpack_normal(vec4 bytes) {
+  // the 32-bit value is x, y, z from the lowest to the highest bits.
+  float y_low = floor(bytes.y / 4.0);
+  float z_low = floor(bytes.z / 16.0);
+  float w_low = floor(bytes.w / 64.0);
+  float x = bytes.x + (bytes.y - y_low * 4.0) * 256.0;
+  float y = y_low + (bytes.z - z_low * 16.0) * 64.0;
+  float z = z_low + (bytes.w - w_low * 64.0) * 16.0;
+  return vec3(signed_10_bits(x), signed_10_bits(y), signed_10_bits(z));
+}
+
 void main() {
+  vec3 normal = unpack_normal(normal_in);
   vec3 nrm = cam_no_persp[0].xyz * normal.x + cam_no_persp[1].xyz * normal.y +
              cam_no_persp[2].xyz * normal.z;
   vec4 view = cam_no_persp[0] * position_in.x + cam_no_persp[1] * position_in.y +
