@@ -78,9 +78,12 @@ __asm__(
 
     // go back to the kernel. r0 and r1 are the return value.
     ASM_FUNC("goal_asm_return_from_thread")
-    "ldr r2, =goal_kernel_sp\n"
-    "ldr r2, [r2]\n"
-    "mov sp, r2\n"
+    "mov r4, r0\n"
+    "mov r5, r1\n"
+    "bl goal_c_kernel_sp\n"
+    "mov sp, r0\n"
+    "mov r0, r4\n"
+    "mov r1, r5\n"
     RESTORE_AND_RETURN
 
     // deactivate the process, then go back to the kernel
@@ -153,13 +156,24 @@ __asm__(
     // u64 goal_call_on_stack(u32 sp, void* func, u32 pp, u32 base)
     ASM_FUNC("goal_call_on_stack")
     "push {r4-r11, lr}\n"
+    "sub sp, sp, #4\n"
     "mov r4, sp\n"
+    "bic r5, r0, #15\n"
+    "mov r6, r1\n"
     "mov r11, r2\n"
     "mov r10, r3\n"
-    "bic r0, r0, #15\n"
-    "mov sp, r0\n"
-    "blx r1\n"
+    "mov r0, r5\n"
+    "bl goal_c_switch_stack\n"
+    "mov sp, r5\n"
+    "blx r6\n"
+    "mov r5, r0\n"
+    "mov r6, r1\n"
+    "mov r0, r4\n"
+    "bl goal_c_switch_stack\n"
     "mov sp, r4\n"
+    "mov r0, r5\n"
+    "mov r1, r6\n"
+    "add sp, sp, #4\n"
     "pop {r4-r11, pc}\n"
 
     // u64 goal_call8(void* func, const u64* args, u32 pp, u32 base)
@@ -196,11 +210,43 @@ static void set_running(u32 process, u32 thread) {
   L32(process, PROCESS_TOP_THREAD) = thread;
 }
 
+#ifdef __vita__
+extern void* sceKernelGetTLSAddr(int key);
+#endif
+
+/*!
+ * Has to be called with the new stack pointer before switching stacks. Returns the stack pointer.
+ *
+ * The Vita's kernel stops the process if there's a system call while the stack pointer is outside
+ * of the range in the TLS slots 2 (top) and 3 (bottom). The stacks of GOAL threads are in the EE
+ * memory, but C can also call GOAL code on the stack of the native thread.
+ */
+__attribute__((used)) u32 goal_c_switch_stack(u32 sp) {
+#ifdef __vita__
+  enum { TLS_STACK_TOP = 2, TLS_STACK_BOTTOM = 3, EE_SIZE = 128 * 1024 * 1024 };
+  static u32 native_top, native_bottom;
+  u32* top = sceKernelGetTLSAddr(TLS_STACK_TOP);
+  u32* bottom = sceKernelGetTLSAddr(TLS_STACK_BOTTOM);
+  if (*bottom != GOAL_BASE) {
+    native_top = *top;
+    native_bottom = *bottom;
+  }
+  const int is_ee = sp - GOAL_BASE <= EE_SIZE;
+  *top = is_ee ? GOAL_BASE + EE_SIZE : native_top;
+  *bottom = is_ee ? GOAL_BASE : native_bottom;
+#endif
+  return sp;
+}
+
+__attribute__((used)) u32 goal_c_kernel_sp(void) {
+  return goal_c_switch_stack(goal_kernel_sp);
+}
+
 __attribute__((used)) u32 goal_c_reset_and_call(u32 thread, u32 kernel_sp) {
   goal_kernel_sp = kernel_sp;
   PP = L32(thread, THREAD_PROCESS);
   set_running(PP, thread);
-  return L32(thread, THREAD_STACK_TOP) + GOAL_BASE;
+  return goal_c_switch_stack(L32(thread, THREAD_STACK_TOP) + GOAL_BASE);
 }
 
 __attribute__((used)) u64 goal_c_deactivate(void) {
@@ -233,7 +279,7 @@ __attribute__((used)) u32 goal_c_thread_suspend(u32 sp) {
   L32(L32(thread, THREAD_PROCESS), PROCESS_STATUS) = goal_sym_suspended;
   copy_stack(thread, 1);
   PP = 0;
-  return goal_kernel_sp;
+  return goal_c_kernel_sp();
 }
 
 /*!
@@ -245,7 +291,7 @@ __attribute__((used)) u64 goal_c_thread_resume(u32 thread, u32 kernel_sp) {
   copy_stack(thread, 0);
   PP = L32(thread, THREAD_PROCESS);
   set_running(PP, thread);
-  const u32 sp = L32(thread, THREAD_SP) + GOAL_BASE;
+  const u32 sp = goal_c_switch_stack(L32(thread, THREAD_SP) + GOAL_BASE);
   return sp | ((u64)(L32(thread, THREAD_PC) ? thread : 0) << 32);
 }
 
@@ -277,5 +323,5 @@ __attribute__((used)) u64 goal_c_catch(u32 allocation, u32 type, const u64* args
 
 __attribute__((used)) u32 goal_c_throw(u32 frame) {
   L32(PP, PROCESS_STACK_FRAME_TOP) = L32(frame, CATCH_FRAME_NEXT);
-  return L32(frame, CATCH_FRAME_SP) + GOAL_BASE;
+  return goal_c_switch_stack(L32(frame, CATCH_FRAME_SP) + GOAL_BASE);
 }

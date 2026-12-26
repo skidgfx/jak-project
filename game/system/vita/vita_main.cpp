@@ -143,7 +143,13 @@ void finish_line(std::string line) {
 }
 
 int write_log(struct _reent*, void*, const char* data, int size) {
+  // On the Vita, a system call outside of the thread's stack closes the program, without an error
+  // message. Emulators don't check it.
+  const bool bad_stack = sceKernelCheckThreadStack() == 0;
   std::lock_guard<std::mutex> lock(g_log.mutex);
+  if (bad_stack) {
+    finish_line("ERROR: this line was printed on an unknown stack:");
+  }
   for (int i = 0; i < size; i++) {
     if (data[i] == '\n') {
       finish_line(g_log.line);

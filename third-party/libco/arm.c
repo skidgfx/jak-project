@@ -24,6 +24,22 @@ __attribute__((naked, target("arm"))) static void co_swap_function(cothread_t to
   );
 }
 
+/* OpenGOAL: the Vita's kernel stops the process if there's a system call while sp is outside of the
+   range in the TLS slots 2 (top) and 3 (bottom). The handle has the range of each cothread. */
+#ifdef __vita__
+extern void* sceKernelGetTLSAddr(int key);
+
+static void co_save_stack_range(unsigned long* handle) {
+  handle[26] = *(unsigned long*)sceKernelGetTLSAddr(2);
+  handle[27] = *(unsigned long*)sceKernelGetTLSAddr(3);
+}
+
+static void co_set_stack_range(const unsigned long* handle) {
+  *(unsigned long*)sceKernelGetTLSAddr(2) = handle[26];
+  *(unsigned long*)sceKernelGetTLSAddr(3) = handle[27];
+}
+#endif
+
 static void co_init() {
 }
 
@@ -46,6 +62,8 @@ cothread_t co_derive(void* memory, unsigned int size, void (*entrypoint)(void)) 
     handle[8] = (unsigned long)p;
     handle[9] = (unsigned long)entrypoint;
     for(int i = 10; i < 26; i++) handle[i] = 0;
+    handle[26] = (unsigned long)p;
+    handle[27] = (unsigned long)handle;
   }
 
   return handle;
@@ -63,6 +81,10 @@ void co_delete(cothread_t handle) {
 
 void co_switch(cothread_t handle) {
   cothread_t co_previous_handle = co_active_handle;
+#ifdef __vita__
+  co_save_stack_range((unsigned long*)co_previous_handle);
+  co_set_stack_range((unsigned long*)handle);
+#endif
   co_swap(co_active_handle = handle, co_previous_handle);
 }
 
