@@ -22,6 +22,11 @@ constexpr int TOTAL_DRAW_SLICES = 16;
 
 DepthCue::DepthCue(const std::string& name, int my_id) : BucketRenderer(name, my_id) {
   opengl_setup();
+#ifdef __vita__
+  // This slightly blurs what's far away, with two copies of the picture. That's slow on the PS
+  // Vita, and the copy sometimes had the wrong content, which made the sky flicker.
+  m_enabled = false;
+#endif
 
   m_draw_slices.resize(TOTAL_DRAW_SLICES);
 }

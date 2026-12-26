@@ -18,7 +18,10 @@ class Voice {
   };
 
   Voice(AllocationType alloc = AllocationType::Managed) : mAlloc(alloc) {}
-  s16Output Run();
+  /*!
+   * Mix the next samples of this voice into out.
+   */
+  void Run(s16Output* out, int samples);
 
   void KeyOn();
 
@@ -87,6 +90,7 @@ class Voice {
   bool mNoise{false};
   bool mENDX{false};
 
+  s16Output RunSample();
   void DecodeSamples();
   void UpdateBlockHeader();
 

@@ -2,16 +2,20 @@
  * @file vita_gl.cpp
  * The parts of OpenGL that the renderer needs, and vitaGL doesn't have.
  *
- * The biggest difference is in index buffers. The GPU has no primitive restart, so triangle strips
- * are converted to lists of triangles for every draw. The CPU can't read quickly from memory of
+ * The biggest difference is in index buffers. The GPU has no primitive restart, so the triangle
+ * strips of every draw are joined to a single one. The CPU can't read quickly from memory of
  * the GPU, so index buffers are never uploaded. They stay in normal memory, and vitaGL copies the
  * indices of every draw.
  */
 
 #include "vita_gl.h"
 
+#include <algorithm>
 #include <cstring>
 #include <malloc.h>
+#include <map>
+#include <memory>
+#include <mutex>
 #include <unordered_map>
 #include <vector>
 
@@ -21,9 +25,11 @@
 #include "common/util/Timer.h"
 
 #include "game/system/vita/vita_main.h"
-
-#include <psp2/kernel/sysmem.h>
 #include <psp2/io/stat.h>
+#include <psp2/kernel/sysmem.h>
+#include <psp2/kernel/threadmgr.h>
+
+#include "fmt/format.h"
 
 // use the original functions here
 #undef glEnable
@@ -61,9 +67,39 @@ struct IndexBuffer {
 std::unordered_map<GLuint, IndexBuffer> g_index_buffers;
 std::unordered_map<GLuint, GLuint> g_index_buffer_of_vao;
 GLuint g_vao = 0;
-std::vector<u32> g_triangles;
+// Indices for the next draw. A vector would first fill the memory with zeros, which is slow.
+struct IndexList {
+  std::unique_ptr<u32[]> data;
+  size_t size = 0;
+  size_t capacity = 0;
+
+  // Get a pointer to the end of the list, with space for more indices.
+  u32* reserve(size_t count) {
+    if (size + count > capacity) {
+      capacity = std::max(size + count, capacity * 2);
+      auto new_data = std::make_unique_for_overwrite<u32[]>(capacity);
+      std::copy(data.get(), data.get() + size, new_data.get());
+      data = std::move(new_data);
+    }
+    return data.get() + size;
+  }
+} g_indices;
 bool g_can_draw = true;
 GLuint g_program = 0;
+
+struct ThreadTime {
+  std::string name;
+  SceUID id;
+  u64 last_clocks;
+};
+
+std::mutex g_times_mutex;
+std::vector<ThreadTime> g_threads;
+std::map<std::string, double> g_times;
+u64 g_index_count = 0;
+u64 g_draw_count = 0;
+double g_draw_seconds = 0;
+double g_index_seconds = 0;
 
 // Without a program nothing is drawn, see Shader::activate.
 bool has_program() {
@@ -82,52 +118,58 @@ IndexBuffer& current_index_buffer() {
 }
 
 /*!
- * Add the triangles of a draw to g_triangles.
+ * Add the triangles of a draw to g_indices. All the strips become a single one: repeating the
+ * last index of a strip and the first index of the next makes triangles without an area in between.
+ * That can turn around the triangles of a strip, but the renderer always draws both sides.
  */
-void add_triangles(GLenum mode, const u32* indices, size_t count) {
-  size_t out = g_triangles.size();
+void add_indices(GLenum mode, const u32* indices, size_t count) {
   if (mode == GL_TRIANGLES) {
-    g_triangles.insert(g_triangles.end(), indices, indices + count);
+    memcpy(g_indices.reserve(count), indices, count * sizeof(u32));
+    g_indices.size += count;
     return;
   }
   ASSERT(mode == GL_TRIANGLE_STRIP);
 
-  g_triangles.resize(out + count * 3);
-  u32* dst = g_triangles.data() + out;
-  u32 a = 0, b = 0;
-  int in_strip = 0;
-  for (size_t i = 0; i < count; i++) {
-    const u32 c = indices[i];
-    if (c == kRestartIndex) {
-      in_strip = 0;
-      continue;
+  // The shortest strip has 3 indices and a restart, and becomes 5 indices.
+  u32* dst = g_indices.reserve(count * 2 + 2);
+  const u32* const list_begin = g_indices.data.get();
+  const u32* const end = indices + count;
+  while (indices < end) {
+    const u32* strip_end = indices;
+    while (strip_end < end && *strip_end != kRestartIndex) {
+      strip_end++;
     }
-    if (in_strip >= 2 && a != b && b != c && a != c) {
-      // every second triangle has the opposite order
-      const bool odd = in_strip & 1;
-      dst[0] = odd ? b : a;
-      dst[1] = odd ? a : b;
-      dst[2] = c;
-      dst += 3;
+    if (strip_end - indices >= 3) {
+      if (dst != list_begin) {
+        dst[0] = dst[-1];
+        dst[1] = indices[0];
+        dst += 2;
+      }
+      memcpy(dst, indices, (strip_end - indices) * sizeof(u32));
+      dst += strip_end - indices;
     }
-    a = b;
-    b = c;
-    in_strip++;
+    indices = strip_end + 1;
   }
-  g_triangles.resize(dst - g_triangles.data());
+  g_indices.size = dst - list_begin;
 }
 
-void add_triangles_from_buffer(GLenum mode, GLsizei count, GLenum type, const void* offset) {
+void add_indices_from_buffer(GLenum mode, GLsizei count, GLenum type, const void* offset) {
   ASSERT(type == GL_UNSIGNED_INT);
+  Timer timer;
   const auto& buffer = current_index_buffer();
   const size_t first = (uintptr_t)offset / sizeof(u32);
   ASSERT(first + count <= buffer.count);
-  add_triangles(mode, buffer.data + first, count);
+  add_indices(mode, buffer.data + first, count);
+  g_index_seconds += timer.getSeconds();
 }
 
-void draw_triangles() {
-  if (has_program() && !g_triangles.empty()) {
-    glDrawElements(GL_TRIANGLES, g_triangles.size(), GL_UNSIGNED_INT, g_triangles.data());
+void draw_indices(GLenum mode) {
+  if (has_program() && g_indices.size > 0) {
+    g_index_count += g_indices.size;
+    g_draw_count++;
+    Timer timer;
+    glDrawElements(mode, g_indices.size, GL_UNSIGNED_INT, g_indices.data.get());
+    g_draw_seconds += timer.getSeconds();
   }
 }
 
@@ -163,6 +205,7 @@ void init(int width, int height) {
     vglInitWithCustomSizes(0, width, height, 64 * 1024 * 1024, 94 * 1024 * 1024, 26 * 1024 * 1024,
                            0, SCE_GXM_MULTISAMPLE_NONE);
   }
+  add_this_thread("renderer");
   u32 vram, ram;
   get_free_memory(&vram, &ram);
   lg::info("vitaGL has {} kB of video memory and {} kB of main memory", vram / 1024, ram / 1024);
@@ -172,6 +215,60 @@ bool can_draw() {
   return g_can_draw;
 }
 
+void add_time(const std::string& name, double seconds) {
+  std::lock_guard<std::mutex> lock(g_times_mutex);
+  g_times[name] += seconds;
+}
+
+void add_this_thread(const std::string& name) {
+  std::lock_guard<std::mutex> lock(g_times_mutex);
+  g_threads.push_back({name, sceKernelGetThreadId(), 0});
+}
+
+/*!
+ * Log how much of a processor core every thread used in the last seconds.
+ */
+void log_threads(double seconds) {
+  std::lock_guard<std::mutex> lock(g_times_mutex);
+  std::string text;
+  for (auto& thread : g_threads) {
+    SceKernelThreadInfo info = {};
+    info.size = sizeof(info);
+    if (sceKernelGetThreadInfo(thread.id, &info) >= 0) {
+      // microseconds
+      const u64 clocks = info.runClocks;
+      text +=
+          fmt::format(" {} {:.0f}%,", thread.name, (clocks - thread.last_clocks) / seconds / 1e4);
+      thread.last_clocks = clocks;
+    }
+  }
+  lg::info("threads:{}", text);
+}
+
+void log_times(int frames) {
+  std::vector<std::pair<double, std::string>> times;
+  {
+    std::lock_guard<std::mutex> lock(g_times_mutex);
+    for (const auto& [name, seconds] : g_times) {
+      times.emplace_back(seconds * 1000 / frames, name);
+    }
+    g_times.clear();
+  }
+  std::sort(times.rbegin(), times.rend());
+
+  constexpr double kMinTime = 0.3;
+  std::string text;
+  for (const auto& [ms, name] : times) {
+    if (ms >= kMinTime) {
+      text += fmt::format(" {} {:.1f},", name, ms);
+    }
+  }
+  lg::info("ms per frame:{} indices {}, draws {}", text, g_index_count / frames,
+           g_draw_count / frames);
+  g_index_count = 0;
+  g_draw_count = 0;
+}
+
 void swap_buffers() {
   static bool first = true;
   if (first) {
@@ -179,19 +276,37 @@ void swap_buffers() {
     first = false;
     vita_stop_screen_log();
   }
-  vglSwapBuffers(GL_FALSE);
 
-  // there's no other way to measure this on the console
-  constexpr int kFramesPerMessage = 600;
+  constexpr int kFramesPerMessage = 200;
   static Timer timer;
   static int frame = 0;
-  if (++frame % kFramesPerMessage == 0) {
+  frame++;
+
+  if (frame % kFramesPerMessage == kFramesPerMessage / 2) {
+    // This is slow, so only do it once in a while: if it takes long, the GPU is what's slow.
+    Timer gpu_timer;
+    glFinish();
+    lg::info("The GPU needed {:.1f} ms more than the CPU", gpu_timer.getMs());
+  }
+
+  Timer swap_timer;
+  vglSwapBuffers(GL_FALSE);
+  add_time("swap", swap_timer.getSeconds());
+  add_time("(all index conversion)", g_index_seconds);
+  add_time("(all glDrawElements)", g_draw_seconds);
+  g_index_seconds = 0;
+  g_draw_seconds = 0;
+
+  // there's no other way to measure this on the console
+  if (frame % kFramesPerMessage == 0) {
     u32 vram, ram;
     get_free_memory(&vram, &ram);
     const auto heap = mallinfo();
     lg::info("{:.1f} fps, heap {} kB used, {} kB free, vitaGL {} + {} kB free",
              kFramesPerMessage / timer.getSeconds(), heap.uordblks / 1024, heap.fordblks / 1024,
              vram / 1024, ram / 1024);
+    log_times(kFramesPerMessage);
+    log_threads(timer.getSeconds());
     timer.start();
   }
 }
@@ -312,9 +427,9 @@ void set_static_indices(const std::vector<u32>& indices) {
 }
 
 void draw_elements(GLenum mode, GLsizei count, GLenum type, const void* offset) {
-  g_triangles.clear();
-  add_triangles_from_buffer(mode, count, type, offset);
-  draw_triangles();
+  g_indices.size = 0;
+  add_indices_from_buffer(mode, count, type, offset);
+  draw_indices(mode);
 }
 
 void draw_arrays(GLenum mode, GLint first, GLsizei count) {
@@ -345,11 +460,10 @@ void draw_elements_instanced(GLenum mode,
                              GLenum type,
                              const void* offset,
                              GLsizei instances) {
-  g_triangles.clear();
-  add_triangles_from_buffer(mode, count, type, offset);
-  if (has_program() && !g_triangles.empty() && instances > 0) {
-    glDrawElementsInstanced(GL_TRIANGLES, g_triangles.size(), GL_UNSIGNED_INT, g_triangles.data(),
-                            instances);
+  g_indices.size = 0;
+  add_indices_from_buffer(mode, count, type, offset);
+  if (has_program() && g_indices.size > 0 && instances > 0) {
+    glDrawElementsInstanced(mode, g_indices.size, GL_UNSIGNED_INT, g_indices.data.get(), instances);
   }
 }
 
@@ -358,11 +472,11 @@ void multi_draw_elements(GLenum mode,
                          GLenum type,
                          const void* const* offsets,
                          GLsizei draw_count) {
-  g_triangles.clear();
+  g_indices.size = 0;
   for (GLsizei i = 0; i < draw_count; i++) {
-    add_triangles_from_buffer(mode, counts[i], type, offsets[i]);
+    add_indices_from_buffer(mode, counts[i], type, offsets[i]);
   }
-  draw_triangles();
+  draw_indices(mode);
 }
 
 void blend_func_separate(GLenum src_rgb, GLenum dst_rgb, GLenum src_a, GLenum dst_a) {

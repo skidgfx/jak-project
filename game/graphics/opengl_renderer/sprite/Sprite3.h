@@ -173,7 +173,11 @@ class Sprite3 : public BucketRenderer {
 
   bool m_2d_enable = true;
   bool m_3d_enable = true;
+#ifdef __vita__
+  bool m_distort_enable = false;  // needs a copy of the picture, like DepthCue
+#else
   bool m_distort_enable = true;
+#endif
 
   struct SpriteVertex3D {
     math::Vector4f xyz_sx;              // position + x scale

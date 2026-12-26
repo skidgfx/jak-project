@@ -524,8 +524,14 @@ void render_game_frame(int game_width,
     auto p = scoped_prof("wait-for-dma");
     std::unique_lock<std::mutex> lock(g_gfx_data->dma_mutex);
     // there's a timeout here, so imgui can still be responsive even if we don't render anything
+#ifdef __vita__
+    Timer timer;
+#endif
     got_chain = g_gfx_data->dma_cv.wait_for(lock, std::chrono::milliseconds(40),
                                             [=] { return g_gfx_data->has_data_to_render; });
+#ifdef __vita__
+    vita_gl::add_time("(wait for game)", timer.getSeconds());
+#endif
   }
   // render that chain.
   if (got_chain) {
@@ -818,9 +824,15 @@ u32 gl_vsync() {
   }
   std::unique_lock<std::mutex> lock(g_gfx_data->sync_mutex);
   auto init_frame = g_gfx_data->frame_idx_of_input_data;
+#ifdef __vita__
+  Timer timer;
+#endif
   g_gfx_data->sync_cv.wait(lock, [=] {
     return (MasterExit != RuntimeExitStatus::RUNNING) || g_gfx_data->frame_idx > init_frame;
   });
+#ifdef __vita__
+  vita_gl::add_time("(game waits for vsync)", timer.getSeconds());
+#endif
   return g_gfx_data->frame_idx & 1;
 }
 
@@ -833,7 +845,13 @@ u32 gl_sync_path() {
   if (!g_gfx_data->has_data_to_render) {
     return 0;
   }
+#ifdef __vita__
+  Timer timer;
+#endif
   g_gfx_data->sync_cv.wait(lock, [=] { return !g_gfx_data->has_data_to_render; });
+#ifdef __vita__
+  vita_gl::add_time("(game waits for renderer)", timer.getSeconds());
+#endif
   return 0;
 }
 

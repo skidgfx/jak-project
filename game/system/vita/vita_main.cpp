@@ -269,6 +269,8 @@ void vita_init_log() {
   // the default is slower
   scePowerSetArmClockFrequency(444);
   scePowerSetBusClockFrequency(222);
+  scePowerSetGpuClockFrequency(222);
+  scePowerSetGpuXbarClockFrequency(166);
 
   sceIoMkdir("ux0:data", 0777);
   sceIoMkdir(OG_CONSOLE_DATA_ROOT, 0777);

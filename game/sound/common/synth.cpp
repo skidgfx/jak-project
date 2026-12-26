@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: ISC
 #include "synth.h"
 
+#include <algorithm>
 #include <stdexcept>
 
 namespace snd {
@@ -10,20 +11,20 @@ static s16 ApplyVolume(s16 sample, s32 volume) {
   return (sample * volume) >> 15;
 }
 
-s16Output Synth::Tick() {
-  s16Output out{};
+void Synth::Tick(s16Output* out, int samples) {
+  std::fill(out, out + samples, s16Output{});
 
   mVoices.remove_if([](std::shared_ptr<Voice>& v) { return v->Dead(); });
   for (auto& v : mVoices) {
-    out += v->Run();
+    v->Run(out, samples);
   }
 
-  out.left = ApplyVolume(out.left, mVolume.left.Get());
-  out.right = ApplyVolume(out.right, mVolume.right.Get());
+  for (int i = 0; i < samples; i++) {
+    out[i].left = ApplyVolume(out[i].left, mVolume.left.Get());
+    out[i].right = ApplyVolume(out[i].right, mVolume.right.Get());
 
-  mVolume.Run();
-
-  return out;
+    mVolume.Run();
+  }
 }
 
 void Synth::AddVoice(std::shared_ptr<Voice> voice) {

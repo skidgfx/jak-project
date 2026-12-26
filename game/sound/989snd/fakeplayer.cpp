@@ -45,7 +45,8 @@ bool FakePlayer::Tick(std::vector<s16>& leftStream, std::vector<s16>& rightStrea
 
     stick++;
     htick++;
-    auto s16Output = mSynth.Tick();
+    s16Output s16Output;
+    mSynth.Tick(&s16Output, 1);
     leftStream.push_back(s16Output.left);
     rightStream.push_back(s16Output.right);
   }

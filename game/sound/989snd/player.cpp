@@ -200,8 +200,7 @@ void Player::state_callback([[maybe_unused]] cubeb_stream* stream,
 void Player::Tick(s16Output* stream, int samples) {
   std::scoped_lock lock(mTickLock);
   static int htick = 200;
-  static int stick = 48000;
-  for (int i = 0; i < samples; i++) {
+  while (samples > 0) {
     // The handlers expect to tick at 240hz
     // 48000/240 = 200
     if (htick == 200) {
@@ -221,14 +220,12 @@ void Player::Tick(s16Output* stream, int samples) {
       htick = 0;
     }
 
-    if (stick == 48000) {
-      // fmt::print("{} handlers active\n", m_handlers.size());
-      stick = 0;
-    }
-
-    stick++;
-    htick++;
-    *stream++ = mSynth.Tick();
+    // nothing changes the voices until the next tick
+    const int count = std::min(samples, 200 - htick);
+    mSynth.Tick(stream, count);
+    stream += count;
+    samples -= count;
+    htick += count;
   }
 }
 

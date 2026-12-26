@@ -16,7 +16,7 @@ static constexpr std::array<std::array<s16, 2>, 5> adpcm_coefs = {{
     {122, -60},
 }};
 
-void Voice::DecodeSamples() {
+inline void Voice::DecodeSamples() {
   // This doesn't exactly match the real behaviour,
   // it seems to initially decode a bigger chunk
   // and then decode more data after a bit has drained
@@ -102,7 +102,7 @@ void Voice::KeyOff() {
   // fmt::print("Key Off\n");
 }
 
-s16Output Voice::Run() {
+inline s16Output Voice::RunSample() {
   DecodeSamples();
 
   u32 index = (mCounter & 0x0FF0) >> 4;
@@ -133,5 +133,15 @@ s16Output Voice::Run() {
   mVolume.Run();
 
   return s16Output{left, right};
+}
+
+void Voice::Run(s16Output* out, int samples) {
+  for (int i = 0; i < samples; i++) {
+    // it can stop in the middle, then the rest is silent.
+    if (Dead()) {
+      return;
+    }
+    out[i] += RunSample();
+  }
 }
 }  // namespace snd

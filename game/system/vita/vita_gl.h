@@ -7,11 +7,11 @@
  * doesn't have. Functions of vitaGL that need changes are replaced with a macro.
  */
 
+#include <string>
 #include <vector>
+#include <vitaGL.h>
 
 #include "common/common_types.h"
-
-#include <vitaGL.h>
 
 #ifndef GLAPIENTRY
 #define GLAPIENTRY
@@ -53,6 +53,16 @@ void init(int width, int height);
 // False only when testing in an emulator, which can't run the shader compiler. Nothing is drawn.
 bool can_draw();
 void swap_buffers();
+
+/*!
+ * Measure what the time is spent on. The averages are written to the log.
+ */
+void add_time(const std::string& name, double seconds);
+
+/*!
+ * Also write to the log how much time the thread that calls this uses.
+ */
+void add_this_thread(const std::string& name);
 // Number of bytes that are free in the video memory and in the main memory of vitaGL.
 void get_free_memory(u32* vram, u32* ram);
 

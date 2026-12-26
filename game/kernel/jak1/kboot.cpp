@@ -24,6 +24,9 @@
 #include "game/kernel/jak1/klisten.h"
 #include "game/kernel/jak1/kmachine.h"
 #include "game/sce/libscf.h"
+#ifdef __vita__
+#include "game/system/vita/vita_gl.h"
+#endif
 
 using namespace ee;
 
@@ -140,7 +143,14 @@ void KernelCheckAndDispatch() {
     }
 
     auto time_ms = kernel_dispatch_timer.getMs();
-    if (time_ms > 50) {
+#ifdef __vita__
+    // slow frames are normal there, vita_gl logs the average.
+    vita_gl::add_time("(game with waits)", time_ms / 1000);
+    constexpr double kSlowDispatch = 1000;
+#else
+    constexpr double kSlowDispatch = 50;
+#endif
+    if (time_ms > kSlowDispatch) {
       lg::print("Kernel dispatch time: {:.3f} ms\n", time_ms);
     }
 

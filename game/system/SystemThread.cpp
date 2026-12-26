@@ -4,6 +4,10 @@
 #include "common/log/log.h"
 #include "common/util/unicode_util.h"
 
+#ifdef __vita__
+#include "game/system/vita/vita_gl.h"
+#endif
+
 #ifdef OS_POSIX
 #include <pthread.h>
 #else
@@ -106,6 +110,10 @@ void* bootstrap_thread_func(void* x) {
   // Thread names are only a debugging aid, so skip them there for now.
 #else
   SetThreadDescription(GetCurrentThread(), (LPCWSTR)utf8_string_to_wide_string(thd->name).c_str());
+#endif
+
+#ifdef __vita__
+  vita_gl::add_this_thread(thd->name);
 #endif
 
   thd->function(iface);

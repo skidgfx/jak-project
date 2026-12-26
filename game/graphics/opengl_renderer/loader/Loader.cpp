@@ -286,6 +286,9 @@ void Loader::draw_debug_window() {
  * This is used for file I/O and unpacking.
  */
 void Loader::loader_thread() {
+#ifdef __vita__
+  vita_gl::add_this_thread("loader");
+#endif
   try {
     while (!m_want_shutdown) {
       prof().root_event();

@@ -25,7 +25,10 @@ class Synth {
     mVolume.right.Set(0x3FFF);
   }
 
-  s16Output Tick();
+  /*!
+   * Get the next samples of all voices. It's faster to get many at once.
+   */
+  void Tick(s16Output* out, int samples);
   void AddVoice(std::shared_ptr<Voice> voice);
   void SetMasterVol(u32 volume);
 
