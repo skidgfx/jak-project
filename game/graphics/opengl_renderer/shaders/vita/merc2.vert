@@ -20,16 +20,16 @@ uniform mat4 perspective_matrix;
 // Each bone is 8 vectors: the 4 columns of the matrix, the 3 columns of the rotation, and padding.
 UNIFORM_BLOCK ub_bones {
   vec4 bones[1024];
-};
+} BONES;
 
 vec4 bone_position(float bone, vec3 pt) {
   int i = int(bone * 8.0 + 0.5);
-  return bones[i] * pt.x + bones[i + 1] * pt.y + bones[i + 2] * pt.z + bones[i + 3];
+  return BONES.bones[i] * pt.x + BONES.bones[i + 1] * pt.y + BONES.bones[i + 2] * pt.z + BONES.bones[i + 3];
 }
 
 vec3 bone_normal(float bone, vec3 nrm) {
   int i = int(bone * 8.0 + 0.5);
-  return bones[i + 4].xyz * nrm.x + bones[i + 5].xyz * nrm.y + bones[i + 6].xyz * nrm.z;
+  return BONES.bones[i + 4].xyz * nrm.x + BONES.bones[i + 5].xyz * nrm.y + BONES.bones[i + 6].xyz * nrm.z;
 }
 
 varying vec4 vtx_color;

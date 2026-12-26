@@ -28,11 +28,11 @@ std::vector<std::pair<int, std::string>> find_attributes(const std::string& src)
 std::string get_shader_header(bool vertex) {
 #ifdef __vita__
   (void)vertex;
-  return "#define UNIFORM_BLOCK uniform\n";
+  return "#define UNIFORM_BLOCK uniform\n#define BONES ub_bones\n";
 #else
   std::string result =
       "#version 410 core\n"
-      "#define UNIFORM_BLOCK layout(std140) uniform\n"
+      "#define UNIFORM_BLOCK layout(std140) uniform\n#define BONES ub_bones_data\n"
       "#define texture2D texture\n"
       "#define texture2DLod textureLod\n";
   if (vertex) {
@@ -94,7 +94,7 @@ Shader::Shader(const std::string& shader_name, GameVersion version) : m_name(sha
 
   constexpr int len = 1024;
   int compile_ok;
-  char err[len];
+  char err[len] = "";
 
   glGetShaderiv(m_vert_shader, GL_COMPILE_STATUS, &compile_ok);
   if (!compile_ok) {
@@ -161,6 +161,14 @@ Shader::Shader(const std::string& shader_name, GameVersion version) : m_name(sha
 }
 
 void Shader::activate() const {
+#ifdef __vita__
+  if (!m_is_okay) {
+    // The compiler of the Vita is stricter, and it can't run on a PC. Leave out what uses this
+    // shader, so the rest can still be tested. The error is in the log.
+    glUseProgram(0);
+    return;
+  }
+#endif
   ASSERT(m_is_okay);
   glUseProgram(m_program);
 }

@@ -13,9 +13,9 @@ uniform int decal;
 uniform sampler2D tex_T10;
 
 vec4 time_of_day(float index) {
-  float row = floor(index / 128.0);
-  float column = index - row * 128.0;
-  return texture2DLod(tex_T10, vec2((column + 0.5) / 128.0, (row + 0.5) / 64.0), 0.0);
+  float color_y = floor(index / 128.0);
+  float color_x = index - color_y * 128.0;
+  return texture2DLod(tex_T10, vec2((color_x + 0.5) / 128.0, (color_y + 0.5) / 64.0), 0.0);
 }
 
 varying vec4 fragment_color;

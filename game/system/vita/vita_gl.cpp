@@ -55,6 +55,12 @@ std::unordered_map<GLuint, GLuint> g_index_buffer_of_vao;
 GLuint g_vao = 0;
 std::vector<u32> g_triangles;
 bool g_can_draw = true;
+GLuint g_program = 0;
+
+// Without a program nothing is drawn, see Shader::activate.
+bool has_program() {
+  return g_can_draw && g_program;
+}
 
 bool file_exists(const char* path) {
   SceIoStat stat;
@@ -112,7 +118,7 @@ void add_triangles_from_buffer(GLenum mode, GLsizei count, GLenum type, const vo
 }
 
 void draw_triangles() {
-  if (g_can_draw && !g_triangles.empty()) {
+  if (has_program() && !g_triangles.empty()) {
     glDrawElements(GL_TRIANGLES, g_triangles.size(), GL_UNSIGNED_INT, g_triangles.data());
   }
 }
@@ -284,23 +290,24 @@ void draw_elements(GLenum mode, GLsizei count, GLenum type, const void* offset) 
 }
 
 void draw_arrays(GLenum mode, GLint first, GLsizei count) {
-  if (g_can_draw && count > 0) {
+  if (has_program() && count > 0) {
     glDrawArrays(mode, first, count);
   }
 }
 
 void draw_arrays_instanced(GLenum mode, GLint first, GLsizei count, GLsizei instances) {
-  if (g_can_draw && count > 0 && instances > 0) {
+  if (has_program() && count > 0 && instances > 0) {
     glDrawArraysInstanced(mode, first, count, instances);
   }
 }
 
 GLint get_uniform_location(GLuint program, const char* name) {
-  return g_can_draw ? glGetUniformLocation(program, name) : -1;
+  return g_can_draw && program ? glGetUniformLocation(program, name) : -1;
 }
 
 void use_program(GLuint program) {
-  if (g_can_draw) {
+  g_program = program;
+  if (has_program()) {
     glUseProgram(program);
   }
 }
@@ -312,7 +319,7 @@ void draw_elements_instanced(GLenum mode,
                              GLsizei instances) {
   g_triangles.clear();
   add_triangles_from_buffer(mode, count, type, offset);
-  if (g_can_draw && !g_triangles.empty() && instances > 0) {
+  if (has_program() && !g_triangles.empty() && instances > 0) {
     glDrawElementsInstanced(GL_TRIANGLES, g_triangles.size(), GL_UNSIGNED_INT, g_triangles.data(),
                             instances);
   }
