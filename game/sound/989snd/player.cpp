@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: ISC
 #include "player.h"
 
+#include <algorithm>
 #include <fstream>
 
 #include "sfxblock.h"
@@ -19,6 +20,12 @@
 #include <orbis/AudioOut.h>
 #endif
 
+#ifdef __vita__
+#include <psp2/audioout.h>
+#include <psp2/kernel/processmgr.h>
+#include <psp2/kernel/threadmgr.h>
+#endif
+
 namespace snd {
 
 u8 g_global_excite = 0;
@@ -32,7 +39,7 @@ Player::~Player() {
 }
 
 void Player::InitCubeb() {
-#ifdef OG_PLATFORM_PS4
+#if defined(OG_PLATFORM_PS4) || defined(__vita__)
   mAudioRun = true;
   mAudioThread = std::thread([this] { AudioOutLoop(); });
   return;
@@ -79,7 +86,7 @@ void Player::InitCubeb() {
 }
 
 void Player::DestroyCubeb() {
-#ifdef OG_PLATFORM_PS4
+#if defined(OG_PLATFORM_PS4) || defined(__vita__)
   mAudioRun = false;
   if (mAudioThread.joinable()) {
     mAudioThread.join();
@@ -123,6 +130,57 @@ void Player::AudioOutLoop() {
   }
   sceAudioOutOutput(port, nullptr);  // wait for the last buffer
   sceAudioOutClose(port);
+}
+#endif
+
+#ifdef __vita__
+void Player::AudioOutLoop() {
+  // 512 stereo frames at 48 kHz per output (10.7 ms). As on the PS4, sceAudioOutOutput blocks until
+  // there's room for the next buffer. The game needs this to run even without speakers: the
+  // position in a voice stream is the clock for cutscenes and the title screen.
+  constexpr u32 kFrames = 512;
+  constexpr u32 kBufferUs = kFrames * 1000000 / 48000;
+  // about 20 seconds
+  constexpr u32 kBuffersPerReport = 1875;
+
+  // more important than the threads of the game, which have the default priority.
+  sceKernelChangeThreadPriority(sceKernelGetThreadId(), 96);
+
+  const int port = sceAudioOutOpenPort(SCE_AUDIO_OUT_PORT_TYPE_MAIN, kFrames, 48000,
+                                       SCE_AUDIO_OUT_MODE_STEREO);
+  if (port < 0) {
+    lg::error("sceAudioOutOpenPort failed: {:#x}, there will be no sound", (u32)port);
+  } else {
+    lg::info("audio: sceAudioOut port {}", port);
+  }
+
+  alignas(64) static s16Output buffers[2][kFrames];
+  int which = 0;
+  u32 count = 0, total_us = 0, max_us = 0;
+  while (mAudioRun) {
+    const u32 start = sceKernelGetProcessTimeLow();
+    Tick(buffers[which], kFrames);
+    const u32 us = sceKernelGetProcessTimeLow() - start;
+    total_us += us;
+    max_us = std::max(max_us, us);
+    if (++count == kBuffersPerReport) {
+      lg::info("audio: mixing takes {}% of the time, at most {}%",
+               total_us / count * 100 / kBufferUs, max_us * 100 / kBufferUs);
+      count = total_us = max_us = 0;
+    }
+
+    if (port < 0) {
+      sceKernelDelayThread(kBufferUs);
+    } else {
+      sceAudioOutOutput(port, buffers[which]);
+    }
+    which ^= 1;
+  }
+
+  if (port >= 0) {
+    sceAudioOutOutput(port, nullptr);  // wait for the last buffer
+    sceAudioOutReleasePort(port);
+  }
 }
 #endif
 

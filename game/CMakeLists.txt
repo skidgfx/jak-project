@@ -454,7 +454,7 @@ if (VITA)
     target_include_directories(gk PRIVATE ${VITA_SAMPLES})
     target_link_libraries(gk PRIVATE -pthread ${VITAGL_DIR}/libvitaGL.a
             vitashark mathneon SceShaccCgExt taihen_stub SceShaccCg_stub SceKernelDmacMgr_stub SceGxm_stub
-            SceCommonDialog_stub SceAppMgr_stub SceDisplay_stub ScePower_stub)
+            SceCommonDialog_stub SceAppMgr_stub SceDisplay_stub ScePower_stub SceAudio_stub)
     target_link_options(gk PRIVATE -Wl,--wrap=sceClibPrintf -Wl,-T,${CMAKE_CURRENT_SOURCE_DIR}/system/vita/gap.ld)
     # extended memory mode, 365 MB for the program
     set(VITA_MKSFOEX_FLAGS "${VITA_MKSFOEX_FLAGS} -d ATTRIBUTE2=12")

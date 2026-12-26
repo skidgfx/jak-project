@@ -49,6 +49,9 @@ class TextureLoaderStage : public LoaderStage {
       while (data.lev_data->textures.size() < data.lev_data->level->textures.size()) {
         auto& tex = data.lev_data->level->textures[data.lev_data->textures.size()];
         data.lev_data->textures.push_back(add_texture(*data.tex_pool, tex, false));
+#ifdef __vita__
+        free_texture_data(tex);  // save memory for the next stages
+#endif
         bytes_this_run += tex.w * tex.h * 4;
         tex_this_run++;
         if (tex_this_run > 20) {
@@ -289,8 +292,12 @@ class TieLoadStage : public LoaderStage {
 
           glGenBuffers(1, &tree_out.index_buffer);
           glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, tree_out.index_buffer);
+#ifdef __vita__
+          vita_gl::set_static_indices(in_tree.unpacked.indices);
+#else
           glBufferData(GL_ELEMENT_ARRAY_BUFFER, in_tree.unpacked.indices.size() * sizeof(u32),
                        nullptr, GL_STATIC_DRAW);
+#endif
         }
       }
       m_opengl_created = true;
@@ -441,8 +448,10 @@ class TieLoadStage : public LoaderStage {
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,
                      data.lev_data->tie_data[m_next_geo][m_next_tree].index_buffer);
         u32 upload_size = (end_ind_for_chunk - start_ind_for_chunk) * sizeof(u32);
+#ifndef __vita__  // see set_static_indices
         glBufferSubData(GL_ELEMENT_ARRAY_BUFFER, start_ind_for_chunk * sizeof(u32), upload_size,
                         tree.unpacked.indices.data() + start_ind_for_chunk);
+#endif
         uploaded_bytes += upload_size;
 
         if (complete_tree) {

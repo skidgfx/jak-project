@@ -61,4 +61,45 @@ std::vector<u8> compress_zstd_no_header(const void* data, size_t size) {
   result.resize(compressed_size);
   return result;
 }
+
+ZstdFileReader::ZstdFileReader(const fs::path& path) : m_input(64 * 1024) {
+  m_file = file_util::open_file(path, "rb");
+  ASSERT_MSG(m_file, fmt::format("Failed to open {}", path.string()));
+  // skip the header with the size
+  u64 decompressed_size;
+  ASSERT(fread(&decompressed_size, sizeof(u64), 1, m_file) == 1);
+  m_context = ZSTD_createDCtx();
+  ASSERT(m_context);
+}
+
+ZstdFileReader::~ZstdFileReader() {
+  close();
+}
+
+void ZstdFileReader::close() {
+  if (m_file) {
+    fclose(m_file);
+    m_file = nullptr;
+  }
+  ZSTD_freeDCtx(m_context);
+  m_context = nullptr;
+  m_input = std::vector<u8>();
+}
+
+void ZstdFileReader::read(void* dst, size_t size) {
+  ZSTD_outBuffer out = {dst, size, 0};
+  while (out.pos < out.size) {
+    if (m_input_offset == m_input_size) {
+      m_input_size = fread(m_input.data(), 1, m_input.size(), m_file);
+      m_input_offset = 0;
+    }
+    ZSTD_inBuffer in = {m_input.data(), m_input_size, m_input_offset};
+    const size_t old_output = out.pos;
+    const size_t status = ZSTD_decompressStream(m_context, &out, &in);
+    ASSERT_MSG(!ZSTD_isError(status), fmt::format("ZSTD error: {}", ZSTD_getErrorName(status)));
+    // there can still be decompressed data when the end of the file has been reached
+    ASSERT_MSG(m_input_size > 0 || out.pos > old_output, "The compressed file is too short");
+    m_input_offset = in.pos;
+  }
+}
 }  // namespace compression

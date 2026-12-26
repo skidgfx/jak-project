@@ -205,7 +205,9 @@ void Tie3::load_from_fr3_data(const LevelData* loader_data) {
       lod_tree[l_tree].vis_temp.resize(tree.bvh.vis_nodes.size());
 
       lod_tree[l_tree].draw_idx_temp.resize(tree.static_draws.size());
+#ifndef __vita__  // only for no_multidraw, which isn't used on the PS Vita
       lod_tree[l_tree].index_temp.resize(tree.unpacked.indices.size());
+#endif
       lod_tree[l_tree].multidraw_offset_per_stripdraw.resize(tree.static_draws.size());
       lod_tree[l_tree].multidraw_count_buffer.resize(num_grps);
       lod_tree[l_tree].multidraw_index_offset_buffer.resize(num_grps);

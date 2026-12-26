@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstring>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -61,6 +62,13 @@ class Serializer {
         m_size(m_owned_data.size()),
         m_writing(false) {}
 
+  /*!
+   * Construct a serializer that gets its data by calling a function, which must fill the given
+   * buffer with the next bytes. All of the data never has to be in memory at the same time.
+   */
+  explicit Serializer(std::function<void(void*, size_t)> reader)
+      : m_reader(std::move(reader)), m_writing(false) {}
+
   // don't allow copying, assigning, or move constructing.
   Serializer(const Serializer& other) = delete;
   Serializer& operator=(const Serializer& other) = delete;
@@ -75,6 +83,7 @@ class Serializer {
     free_data();
     // moving a vector doesn't change the address of its data.
     m_owned_data = std::move(other.m_owned_data);
+    m_reader = std::move(other.m_reader);
     m_data = other.m_data;
     m_size = other.m_size;
     m_offset = other.m_offset;
@@ -195,6 +204,7 @@ class Serializer {
    */
   void reset_load() {
     ASSERT(is_loading());
+    ASSERT(!m_reader);
     m_offset = 0;
   }
 
@@ -211,6 +221,7 @@ class Serializer {
    */
   bool get_load_finished() const {
     ASSERT(!m_writing);
+    ASSERT(!m_reader);
     return m_offset == m_size;
   }
 
@@ -237,6 +248,8 @@ class Serializer {
         m_data = (u8*)realloc(m_data, m_size);
       }
       memcpy(m_data + m_offset, data, size);
+    } else if (m_reader) {
+      m_reader(data, size);
     } else {
       // if we would overflow, it's an error.
       ASSERT(m_offset + size <= m_size);
@@ -246,6 +259,7 @@ class Serializer {
   }
 
   std::vector<u8> m_owned_data;  // empty if m_data was allocated with malloc
+  std::function<void(void*, size_t)> m_reader;  // only set when loading with a function
   u8* m_data = nullptr;
   size_t m_size = 0;
   size_t m_offset = 0;

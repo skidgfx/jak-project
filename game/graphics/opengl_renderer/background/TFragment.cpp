@@ -341,8 +341,12 @@ void TFragment::update_load(const std::vector<tfrag3::TFragmentTreeKind>& tree_k
         glGenBuffers(1, &tree_cache.single_draw_index_buffer);
         glGenBuffers(1, &tree_cache.index_buffer);
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, tree_cache.index_buffer);
+#ifdef __vita__
+        vita_gl::set_static_indices(tree.unpacked.indices);
+#else
         glBufferData(GL_ELEMENT_ARRAY_BUFFER, tree.unpacked.indices.size() * sizeof(u32),
                      tree.unpacked.indices.data(), GL_STREAM_DRAW);
+#endif
 
         glGenTextures(1, &tree_cache.time_of_day_texture);
         glBindTexture(GL_TEXTURE_1D, tree_cache.time_of_day_texture);
@@ -360,7 +364,9 @@ void TFragment::update_load(const std::vector<tfrag3::TFragmentTreeKind>& tree_k
   m_cache.multidraw_count_buffer.resize(max_num_grps);
   m_cache.multidraw_index_offset_buffer.resize(max_num_grps);
   m_cache.draw_idx_temp.resize(max_draws);
+#ifndef __vita__  // only for no_multidraw, which isn't used on the PS Vita
   m_cache.index_temp.resize(max_inds);
+#endif
   ASSERT(time_of_day_count <= TIME_OF_DAY_COLOR_COUNT);
 }
 

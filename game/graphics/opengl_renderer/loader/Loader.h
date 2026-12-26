@@ -38,6 +38,7 @@ class Loader {
 
   const std::string* get_most_unloadable_level();
   void unload_level_data(const std::string& name, LevelData& lev, TexturePool& tex_pool);
+  bool is_desired_level(const std::string& name) const;
   void do_reload(TexturePool& tex_pool);
   void do_reload_common(TexturePool& tex_pool);
   void do_reload_level(const std::string& name, TexturePool& tex_pool);
@@ -70,6 +71,7 @@ class Loader {
   std::vector<std::unique_ptr<LoaderStage>> m_loader_stages;
   std::vector<GLuint> m_garbage_textures;
   std::vector<GLuint> m_garbage_buffers;
+  std::atomic<bool> m_has_garbage{false};  // true if there are buffers or textures to delete
 
   fs::path m_base_path;
   int m_max_levels = 0;

@@ -88,8 +88,8 @@ class Player {
   VoiceManager mVmanager;
   s32 mTick{0};
 
-#ifdef OG_PLATFORM_PS4
-  // The PS4 has no cubeb backend: a thread mixes into sceAudioOut (player_ps4.cpp).
+#if defined(OG_PLATFORM_PS4) || defined(__vita__)
+  // The PS4 and the PS Vita have no cubeb backend: a thread mixes into sceAudioOut.
   std::thread mAudioThread;
   std::atomic<bool> mAudioRun{false};
   void AudioOutLoop();

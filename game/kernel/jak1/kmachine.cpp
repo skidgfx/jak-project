@@ -309,6 +309,7 @@ int InitMachine() {
 
   // initialize the debug heap, if appropriate
   if (MasterDebug) {
+    ASSERT_MSG(debug_heap_end <= EE_MAIN_MEM_SIZE, "There is no memory for the debug heap");
     u32 debug_heap_size = debug_heap_end - DEBUG_HEAP_START;
     kinitheap(kdebugheap, Ptr<u8>(DEBUG_HEAP_START), debug_heap_size);
     float debug_size_mb = ((float)debug_heap_size) / (float)(1 << 20);

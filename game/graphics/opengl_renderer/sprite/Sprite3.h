@@ -186,6 +186,9 @@ class Sprite3 : public BucketRenderer {
   static_assert(sizeof(SpriteVertex3D) == 64);
 
   std::vector<SpriteVertex3D> m_vertices_3d;
+#ifdef OG_GLES_SHADERS
+  void transform_vertices();
+#endif
 
   struct {
     GLuint vertex_buffer;

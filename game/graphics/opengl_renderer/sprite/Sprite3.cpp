@@ -1,5 +1,7 @@
 #include "Sprite3.h"
 
+#include <cmath>
+
 #include "common/log/log.h"
 
 #include "game/graphics/opengl_renderer/background/background_common.h"
@@ -38,6 +40,16 @@ u32 process_sprite_chunk_header(DmaFollower& dma) {
 constexpr int SPRITE_RENDERER_MAX_SPRITES = 1920;  // save memory. A full batch is drawn.
 #else
 constexpr int SPRITE_RENDERER_MAX_SPRITES = 1920 * 12;
+#endif
+
+#ifdef OG_GLES_SHADERS
+// Separate triangles, so vita_gl.cpp has less to convert.
+constexpr GLenum SPRITE_PRIMITIVE = GL_TRIANGLES;
+constexpr int INDICES_PER_SPRITE = 6;
+#else
+// Strips of 4 vertices, and the primitive restart index.
+constexpr GLenum SPRITE_PRIMITIVE = GL_TRIANGLE_STRIP;
+constexpr int INDICES_PER_SPRITE = 5;
 #endif
 }  // namespace
 
@@ -111,7 +123,7 @@ void Sprite3::opengl_setup_normal() {
   );
   glBindBuffer(GL_ARRAY_BUFFER, 0);
 
-  u32 idx_buffer_len = SPRITE_RENDERER_MAX_SPRITES * 5;
+  u32 idx_buffer_len = SPRITE_RENDERER_MAX_SPRITES * INDICES_PER_SPRITE;
   glGenBuffers(1, &m_ogl.index_buffer);
   glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, m_ogl.index_buffer);
   glBufferData(GL_ELEMENT_ARRAY_BUFFER, idx_buffer_len * sizeof(u32), nullptr, GL_STREAM_DRAW);
@@ -598,6 +610,107 @@ void Sprite3::draw_debug_window() {
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 // Render (for real)
 
+#ifdef OG_GLES_SHADERS
+/*!
+ * Do what the vertex shader does in the version for PC. The shader for the PS Vita can't do this,
+ * because its GPU has problems with arrays of uniforms which are read with an index from a vertex.
+ * This changes the vertices: xyz_sx becomes the position in GS coordinates, quat_sy the texture
+ * coordinates, and rgba the final color.
+ */
+void Sprite3::transform_vertices() {
+  using math::Vector4f;
+  const auto& frame = m_frame_data;
+  auto transform = [](const math::Matrix4f& mat, const Vector4f& p) {
+    const float* m = mat.data();
+    Vector4f result;
+    for (int i = 0; i < 4; i++) {
+      result[i] = m[i] * p.x() + m[4 + i] * p.y() + m[8 + i] * p.z() + m[12 + i];
+    }
+    return result;
+  };
+
+  for (u32 sprite = 0; sprite < m_sprite_idx; sprite++) {
+    auto* verts = &m_vertices_3d[sprite * 4];
+    // the 4 vertices only have different corners
+    const auto in = verts[0];
+    const int mode = in.info[3];
+
+    auto base = transform(mode == ModeHUD ? m_hud_matrix_data.matrix : m_3d_matrix_data.camera,
+                          in.xyz_sx);
+    const float q = frame.pfog0 / base.w();
+    float scale_x = in.xyz_sx.w() * q;
+    float scale_y = in.quat_sy.w() * q;
+
+    // fade out small sprites
+    const float fade = std::min(scale_y * scale_x * frame.inv_area, 1.f);
+    const Vector4f color(in.rgba.x() * 2, in.rgba.y() * 2, in.rgba.z() * 2,
+                         in.rgba.w() * fade * 4);
+
+    Vector4f axis_x, axis_y;
+    math::Vector3f rot[3];
+    if (mode == Mode3D) {
+      const float x = in.quat_sy.x(), y = in.quat_sy.y(), z = in.quat_sy.z();
+      const float w = std::sqrt(std::abs(1.f - (x * x + y * y + z * z)));
+      rot[0] = {1 - 2 * (y * y + z * z), 2 * (x * y + z * w), 2 * (x * z - y * w)};
+      rot[1] = {2 * (x * y - z * w), 1 - 2 * (x * x + z * z), 2 * (y * z + x * w)};
+      rot[2] = {2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y)};
+    } else {
+      for (int i = 0; i < 3; i++) {
+        base[i] *= q;
+      }
+      if (mode == Mode2D) {
+        base += m_3d_matrix_data.hvdf_offset;
+        base.w() = std::max(base.w(), frame.fog_min);
+        scale_x = std::min(std::max(scale_x, frame.min_scale), frame.max_scale);
+        scale_y = std::min(std::max(scale_y, frame.min_scale), frame.max_scale);
+      } else {
+        // there is no max scale
+        const u32 id = in.flags_matrix[1];
+        if (id >= 1 && id <= 75) {
+          base += m_hud_matrix_data.user_hvdf[id - 1];
+        } else {
+          base += m_hud_matrix_data.hvdf_offset;
+        }
+        scale_x = std::max(scale_x, frame.min_scale);
+        scale_y = std::max(scale_y, frame.min_scale);
+      }
+      const float angle = in.quat_sy.z() * frame.deg_to_rad;
+      const float s = std::sin(angle);
+      const float c = std::cos(angle);
+      axis_x = (frame.basis_x * c - frame.basis_y * s) * scale_x;
+      axis_y = (frame.basis_x * s + frame.basis_y * c) * scale_y;
+    }
+
+    for (int i = 0; i < 4; i++) {
+      auto& vert = verts[i];
+      const int corner_id = vert.info[2];
+      if (mode == Mode3D) {
+        const auto& corner = frame.xyz_array[corner_id];
+        const float along_x = corner.x() * in.xyz_sx.w();
+        const float along_z = corner.z() * in.quat_sy.w();
+        Vector4f pos;
+        for (int j = 0; j < 3; j++) {
+          pos[j] = in.xyz_sx[j] + rot[0][j] * along_x + rot[1][j] * corner.y() +
+                   rot[2][j] * along_z;
+        }
+        auto out = transform(m_3d_matrix_data.camera, pos) * -1.f;
+        const float corner_q = frame.pfog0 / out.w();
+        for (int j = 0; j < 3; j++) {
+          out[j] = out[j] * corner_q + m_3d_matrix_data.hvdf_offset[j];
+        }
+        vert.xyz_sx = out;
+      } else {
+        const auto& corner = frame.xy_array[(corner_id + (in.flags_matrix[0] & 15)) & 7];
+        vert.xyz_sx = base + axis_x * corner.x() + axis_y * corner.y();
+      }
+      const auto& st = frame.st_array[corner_id];
+      vert.quat_sy = Vector4f(st.x(), st.y(), in.info[1], 0);
+      vert.rgba = color;
+    }
+  }
+}
+#endif
+
 void Sprite3::flush_sprites(SharedRenderState* render_state,
                             ScopedProfilerNode& prof,
                             bool double_draw) {
@@ -605,6 +718,10 @@ void Sprite3::flush_sprites(SharedRenderState* render_state,
 
   glEnable(GL_PRIMITIVE_RESTART);
   glPrimitiveRestartIndex(UINT32_MAX);
+
+#ifdef OG_GLES_SHADERS
+  transform_vertices();
+#endif
 
   // upload vertex buffer
   glBindBuffer(GL_ARRAY_BUFFER, m_ogl.vertex_buffer);
@@ -651,9 +768,9 @@ void Sprite3::flush_sprites(SharedRenderState* render_state,
     glUniform1i(glGetUniformLocation(render_state->shaders[ShaderId::SPRITE3].id(), "tex_T0"), 0);
 
     prof.add_draw_call();
-    prof.add_tri(2 * (bucket->ids.size() / 5));
+    prof.add_tri(2 * (bucket->ids.size() / INDICES_PER_SPRITE));
 
-    glDrawElements(GL_TRIANGLE_STRIP, bucket->ids.size(), GL_UNSIGNED_INT,
+    glDrawElements(SPRITE_PRIMITIVE, bucket->ids.size(), GL_UNSIGNED_INT,
                    (void*)(bucket->offset_in_idx_buffer * sizeof(u32)));
 
     if (double_draw) {
@@ -662,7 +779,7 @@ void Sprite3::flush_sprites(SharedRenderState* render_state,
           break;
         case DoubleDrawKind::AFAIL_NO_DEPTH_WRITE:
           prof.add_draw_call();
-          prof.add_tri(2 * (bucket->ids.size() / 5));
+          prof.add_tri(2 * (bucket->ids.size() / INDICES_PER_SPRITE));
           glUniform1f(
               glGetUniformLocation(render_state->shaders[ShaderId::SPRITE3].id(), "alpha_min"),
               -10.f);
@@ -670,7 +787,7 @@ void Sprite3::flush_sprites(SharedRenderState* render_state,
               glGetUniformLocation(render_state->shaders[ShaderId::SPRITE3].id(), "alpha_max"),
               settings.aref_second);
           glDepthMask(GL_FALSE);
-          glDrawElements(GL_TRIANGLE_STRIP, bucket->ids.size(), GL_UNSIGNED_INT,
+          glDrawElements(SPRITE_PRIMITIVE, bucket->ids.size(), GL_UNSIGNED_INT,
                          (void*)(bucket->offset_in_idx_buffer * sizeof(u32)));
           break;
         default:
@@ -861,11 +978,17 @@ void Sprite3::do_block_common(SpriteMode mode,
       }
     }
     u32 start_vtx_id = m_sprite_idx * 4;
+#ifdef OG_GLES_SHADERS
+    for (u32 corner : {0, 1, 2, 2, 1, 3}) {
+      bucket->ids.push_back(start_vtx_id + corner);
+    }
+#else
     bucket->ids.push_back(start_vtx_id);
     bucket->ids.push_back(start_vtx_id + 1);
     bucket->ids.push_back(start_vtx_id + 2);
     bucket->ids.push_back(start_vtx_id + 3);
     bucket->ids.push_back(UINT32_MAX);
+#endif
 
     auto& vert1 = m_vertices_3d.at(start_vtx_id + 0);
 

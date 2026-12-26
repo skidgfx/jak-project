@@ -7,6 +7,8 @@
  * doesn't have. Functions of vitaGL that need changes are replaced with a macro.
  */
 
+#include <vector>
+
 #include "common/common_types.h"
 
 #include <vitaGL.h>
@@ -66,6 +68,12 @@ void bind_buffer(GLenum target, GLuint buffer);
 void delete_buffers(GLsizei count, const GLuint* buffers);
 void delete_vertex_arrays(GLsizei count, const GLuint* vaos);
 void buffer_data(GLenum target, GLsizeiptr size, const void* data, GLenum usage);
+
+/*!
+ * Like glBufferData with GL_ELEMENT_ARRAY_BUFFER, but doesn't make a copy, to save memory.
+ * The vector can't change or go away while the buffer is used.
+ */
+void set_static_indices(const std::vector<u32>& indices);
 void buffer_sub_data(GLenum target, GLintptr offset, GLsizeiptr size, const void* data);
 void draw_elements(GLenum mode, GLsizei count, GLenum type, const void* offset);
 void draw_elements_instanced(GLenum mode,

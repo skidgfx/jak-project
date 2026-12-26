@@ -147,8 +147,12 @@ void Shrub::update_load(const LevelData* loader_data) {
     glGenBuffers(1, &m_trees[l_tree].single_draw_index_buffer);
     glGenBuffers(1, &m_trees[l_tree].index_buffer);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, m_trees[l_tree].index_buffer);
+#ifdef __vita__
+    vita_gl::set_static_indices(tree.indices);
+#else
     glBufferData(GL_ELEMENT_ARRAY_BUFFER, tree.indices.size() * sizeof(u32), tree.indices.data(),
                  GL_STATIC_DRAW);
+#endif
 
     glActiveTexture(GL_TEXTURE10);
     glGenTextures(1, &m_trees[l_tree].time_of_day_texture);
@@ -165,7 +169,9 @@ void Shrub::update_load(const LevelData* loader_data) {
   m_cache.multidraw_count_buffer.resize(max_num_grps);
   m_cache.multidraw_index_offset_buffer.resize(max_num_grps);
   m_cache.draw_idx_temp.resize(max_draws);
+#ifndef __vita__  // only for no_multidraw, which isn't used on the PS Vita
   m_cache.index_temp.resize(max_inds);
+#endif
   ASSERT(time_of_day_count <= TIME_OF_DAY_COLOR_COUNT);
 }
 

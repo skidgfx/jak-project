@@ -22,6 +22,7 @@
 
 #include "game/system/vita/vita_main.h"
 
+#include <psp2/kernel/sysmem.h>
 #include <psp2/io/stat.h>
 
 // use the original functions here
@@ -50,7 +51,14 @@ namespace vita_gl {
 namespace {
 constexpr u32 kRestartIndex = UINT32_MAX;
 
-std::unordered_map<GLuint, std::vector<u32>> g_index_buffers;
+struct IndexBuffer {
+  std::vector<u32> storage;
+  // these point to storage, or to the data of a level (see set_static_indices)
+  const u32* data = nullptr;
+  size_t count = 0;
+};
+
+std::unordered_map<GLuint, IndexBuffer> g_index_buffers;
 std::unordered_map<GLuint, GLuint> g_index_buffer_of_vao;
 GLuint g_vao = 0;
 std::vector<u32> g_triangles;
@@ -67,7 +75,7 @@ bool file_exists(const char* path) {
   return sceIoGetstat(path, &stat) >= 0;
 }
 
-std::vector<u32>& current_index_buffer() {
+IndexBuffer& current_index_buffer() {
   const GLuint buffer = g_index_buffer_of_vao[g_vao];
   ASSERT(buffer);
   return g_index_buffers[buffer];
@@ -113,8 +121,8 @@ void add_triangles_from_buffer(GLenum mode, GLsizei count, GLenum type, const vo
   ASSERT(type == GL_UNSIGNED_INT);
   const auto& buffer = current_index_buffer();
   const size_t first = (uintptr_t)offset / sizeof(u32);
-  ASSERT(first + count <= buffer.size());
-  add_triangles(mode, buffer.data() + first, count);
+  ASSERT(first + count <= buffer.count);
+  add_triangles(mode, buffer.data + first, count);
 }
 
 void draw_triangles() {
@@ -143,7 +151,18 @@ void init(int width, int height) {
   // memory of the PS2, and some memory for its threads.
   constexpr int kRamForGame = EE_MAIN_MEM_SIZE + 24 * 1024 * 1024;
   vglSetShaderCachePath(OG_CONSOLE_DATA_ROOT "/shader_cache");
-  vglInitExtended(0, width, height, kRamForGame, SCE_GXM_MULTISAMPLE_NONE);
+  SceKernelFreeMemorySizeInfo info = {};
+  info.size = sizeof(info);
+  const int error = sceKernelGetFreeMemorySize(&info);
+  lg::info("Free memory: main {} kB, video {} kB, contiguous {} kB ({:x})", info.size_user / 1024,
+           info.size_cdram / 1024, info.size_phycont / 1024, (u32)error);
+  if (info.size_cdram > 0) {
+    vglInitExtended(0, width, height, kRamForGame, SCE_GXM_MULTISAMPLE_NONE);
+  } else {
+    // Emulators may not know this. These are the sizes on a real Vita.
+    vglInitWithCustomSizes(0, width, height, 64 * 1024 * 1024, 94 * 1024 * 1024, 26 * 1024 * 1024,
+                           0, SCE_GXM_MULTISAMPLE_NONE);
+  }
   u32 vram, ram;
   get_free_memory(&vram, &ram);
   lg::info("vitaGL has {} kB of video memory and {} kB of main memory", vram / 1024, ram / 1024);
@@ -264,10 +283,12 @@ void delete_vertex_arrays(GLsizei count, const GLuint* vaos) {
 void buffer_data(GLenum target, GLsizeiptr size, const void* data, GLenum usage) {
   if (target == GL_ELEMENT_ARRAY_BUFFER) {
     auto& buffer = current_index_buffer();
-    buffer.resize(size / sizeof(u32));
+    buffer.storage.resize(size / sizeof(u32));
     if (data) {
-      memcpy(buffer.data(), data, size);
+      memcpy(buffer.storage.data(), data, size);
     }
+    buffer.data = buffer.storage.data();
+    buffer.count = buffer.storage.size();
   } else if (size > 0) {
     glBufferData(target, size, data, usage);
   }
@@ -276,11 +297,18 @@ void buffer_data(GLenum target, GLsizeiptr size, const void* data, GLenum usage)
 void buffer_sub_data(GLenum target, GLintptr offset, GLsizeiptr size, const void* data) {
   if (target == GL_ELEMENT_ARRAY_BUFFER) {
     auto& buffer = current_index_buffer();
-    ASSERT((size_t)(offset + size) <= buffer.size() * sizeof(u32));
-    memcpy((u8*)buffer.data() + offset, data, size);
+    ASSERT((size_t)(offset + size) <= buffer.storage.size() * sizeof(u32));
+    memcpy((u8*)buffer.storage.data() + offset, data, size);
   } else if (size > 0) {
     glBufferSubData(target, offset, size, data);
   }
+}
+
+void set_static_indices(const std::vector<u32>& indices) {
+  auto& buffer = current_index_buffer();
+  buffer.storage = std::vector<u32>();
+  buffer.data = indices.data();
+  buffer.count = indices.size();
 }
 
 void draw_elements(GLenum mode, GLsizei count, GLenum type, const void* offset) {

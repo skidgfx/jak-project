@@ -24,19 +24,28 @@ __attribute__((naked, target("arm"))) static void co_swap_function(cothread_t to
   );
 }
 
-/* OpenGOAL: the Vita's kernel stops the process if there's a system call while sp is outside of the
-   range in the TLS slots 2 (top) and 3 (bottom). The handle has the range of each cothread. */
+/* OpenGOAL: the Vita's kernel stops the process if there's a system call or an interrupt while sp is
+   outside of the range in the TLS slots 2 (top) and 3 (bottom). The handle has the range of each
+   cothread. The range has to be right after every single instruction of a switch. */
 #ifdef __vita__
 extern void* sceKernelGetTLSAddr(int key);
 
-static void co_save_stack_range(unsigned long* handle) {
-  handle[26] = *(unsigned long*)sceKernelGetTLSAddr(2);
-  handle[27] = *(unsigned long*)sceKernelGetTLSAddr(3);
+static void co_before_swap(unsigned long* from, const unsigned long* to) {
+  unsigned long* top = (unsigned long*)sceKernelGetTLSAddr(2);
+  unsigned long* bottom = (unsigned long*)sceKernelGetTLSAddr(3);
+  if(!from[26]) {
+    /* the first switch away from the stack of the thread */
+    from[26] = *top;
+    from[27] = *bottom;
+  }
+  /* include both stacks */
+  if(*top < to[26]) *top = to[26];
+  if(*bottom > to[27]) *bottom = to[27];
 }
 
-static void co_set_stack_range(const unsigned long* handle) {
-  *(unsigned long*)sceKernelGetTLSAddr(2) = handle[26];
-  *(unsigned long*)sceKernelGetTLSAddr(3) = handle[27];
+static void co_after_swap(const unsigned long* active) {
+  *(volatile unsigned long*)sceKernelGetTLSAddr(2) = active[26];
+  *(volatile unsigned long*)sceKernelGetTLSAddr(3) = active[27];
 }
 #endif
 
@@ -82,10 +91,12 @@ void co_delete(cothread_t handle) {
 void co_switch(cothread_t handle) {
   cothread_t co_previous_handle = co_active_handle;
 #ifdef __vita__
-  co_save_stack_range((unsigned long*)co_previous_handle);
-  co_set_stack_range((unsigned long*)handle);
+  co_before_swap((unsigned long*)co_previous_handle, (unsigned long*)handle);
 #endif
   co_swap(co_active_handle = handle, co_previous_handle);
+#ifdef __vita__
+  co_after_swap((unsigned long*)co_active_handle);
+#endif
 }
 
 int co_serializable() {

@@ -217,23 +217,22 @@ extern void* sceKernelGetTLSAddr(int key);
 /*!
  * Has to be called with the new stack pointer before switching stacks. Returns the stack pointer.
  *
- * The Vita's kernel stops the process if there's a system call while the stack pointer is outside
- * of the range in the TLS slots 2 (top) and 3 (bottom). The stacks of GOAL threads are in the EE
- * memory, but C can also call GOAL code on the stack of the native thread.
+ * The Vita's kernel stops the process if there's a system call or an interrupt while the stack
+ * pointer is outside of the range in the TLS slots 2 (top) and 3 (bottom). The stacks of GOAL
+ * threads are in the EE memory, but C can also call GOAL code on the stack of the native thread.
+ * The range can't be changed at the same time as the stack pointer, so it includes both.
  */
 __attribute__((used)) u32 goal_c_switch_stack(u32 sp) {
 #ifdef __vita__
-  enum { TLS_STACK_TOP = 2, TLS_STACK_BOTTOM = 3, EE_SIZE = 128 * 1024 * 1024 };
-  static u32 native_top, native_bottom;
+  enum { TLS_STACK_TOP = 2, TLS_STACK_BOTTOM = 3, EE_SIZE = 64 * 1024 * 1024 };
   u32* top = sceKernelGetTLSAddr(TLS_STACK_TOP);
   u32* bottom = sceKernelGetTLSAddr(TLS_STACK_BOTTOM);
-  if (*bottom != GOAL_BASE) {
-    native_top = *top;
-    native_bottom = *bottom;
+  if (*top < GOAL_BASE + EE_SIZE) {
+    *top = GOAL_BASE + EE_SIZE;
   }
-  const int is_ee = sp - GOAL_BASE <= EE_SIZE;
-  *top = is_ee ? GOAL_BASE + EE_SIZE : native_top;
-  *bottom = is_ee ? GOAL_BASE : native_bottom;
+  if (*bottom > GOAL_BASE) {
+    *bottom = GOAL_BASE;
+  }
 #endif
   return sp;
 }

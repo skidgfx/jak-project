@@ -12,43 +12,62 @@
 #include "third-party/imgui/imgui.h"
 
 #ifdef __vita__
+#include <malloc.h>
+
 namespace {
 /*!
  * Remove the parts of a level that aren't drawn on the PS Vita: the collision, which is only for
  * debugging, and all levels of detail except for the best one.
  */
 void remove_unused_data(tfrag3::Level& level) {
-  level.collision.vertices = {};
+  free_memory(level.collision.vertices);
   for (size_t geo = 1; geo < level.tfrag_trees.size(); geo++) {
-    level.tfrag_trees[geo] = {};
+    free_memory(level.tfrag_trees[geo]);
   }
   for (size_t geo = 1; geo < level.tie_trees.size(); geo++) {
-    level.tie_trees[geo] = {};
+    free_memory(level.tie_trees[geo]);
   }
+}
+
+/*!
+ * Create the vertices and indices of a tree, then remove the packed data that they were made from.
+ */
+template <typename Tree, typename Draws>
+void unpack_and_shrink(Tree& tree, Draws& draws) {
+  tree.unpack();
+  free_memory(tree.packed_vertices);
+  for (auto& draw : draws) {
+    free_memory(draw.runs);
+    free_memory(draw.plain_indices);
+  }
+  tree.unpacked.indices.shrink_to_fit();
 }
 
 /*!
  * Remove the copy of the data which is now in OpenGL buffers and textures.
  */
 void remove_uploaded_data(tfrag3::Level& level) {
+  const int used_before = mallinfo().uordblks;
   for (auto& tex : level.textures) {
-    tex.data = {};
+    free_texture_data(tex);
   }
   for (auto& geo : level.tfrag_trees) {
     for (auto& tree : geo) {
-      tree.unpacked.vertices = {};
+      free_memory(tree.unpacked.vertices);
     }
   }
   for (auto& geo : level.tie_trees) {
     for (auto& tree : geo) {
-      tree.unpacked.vertices = {};
+      free_memory(tree.unpacked.vertices);
     }
   }
   for (auto& tree : level.shrub_trees) {
-    tree.unpacked.vertices = {};
+    free_memory(tree.unpacked.vertices);
   }
-  level.merc_data.vertices = {};
-  level.merc_data.indices = {};
+  free_memory(level.merc_data.vertices);
+  free_memory(level.merc_data.indices);
+  fmt::print("Uploaded {}, {} kB of memory were used, now {} kB\n", level.level_name,
+             used_before / 1024, mallinfo().uordblks / 1024);
 }
 }  // namespace
 #endif
@@ -110,6 +129,15 @@ void Loader::set_want_levels(const std::vector<std::string>& levels) {
     // can't do anything, we're initializing a level right now
     return;
   }
+
+#ifdef __vita__
+  // There isn't enough memory to keep levels which aren't needed anymore. Wait until update has
+  // removed them.
+  if (m_has_garbage || std::any_of(m_loaded_tfrag3_levels.begin(), m_loaded_tfrag3_levels.end(),
+                                   [&](const auto& it) { return !is_desired_level(it.first); })) {
+    return;
+  }
+#endif
 
   // loader isn't busy, try to load one of the requested levels.
   for (auto& lev : levels) {
@@ -278,15 +306,23 @@ void Loader::loader_thread() {
       // load the fr3 file
       prof().begin_event("read-file");
       Timer disk_timer;
+#ifdef __vita__
+      // There isn't enough memory for the whole decompressed file and the level. The file is read
+      // and decompressed in small parts during the import.
+      compression::ZstdFileReader reader(m_base_path / fmt::format("{}.fr3", lev));
+#else
       auto data = file_util::read_binary_file(m_base_path / fmt::format("{}.fr3", lev));
+#endif
       double disk_load_time = disk_timer.getSeconds();
       prof().end_event();
 
       // the FR3 files are compressed
       prof().begin_event("decompress-file");
       Timer decomp_timer;
+#ifndef __vita__
       auto decomp_data = compression::decompress_zstd(data.data(), data.size());
-      data = {};  // save memory
+      free_memory(data);  // save memory
+#endif
       double decomp_time = decomp_timer.getSeconds();
       prof().end_event();
 
@@ -295,10 +331,15 @@ void Loader::loader_thread() {
       Timer import_timer;
       auto result = std::make_unique<tfrag3::Level>();
       {
+#ifdef __vita__
+        Serializer ser([&](void* dst, size_t size) { reader.read(dst, size); });
+#else
         Serializer ser(std::move(decomp_data));
+#endif
         result->serialize(ser);
       }
 #ifdef __vita__
+      reader.close();
       remove_unused_data(*result);
 #endif
       double import_time = import_timer.getSeconds();
@@ -311,7 +352,11 @@ void Loader::loader_thread() {
         auto p = scoped_prof("tie-unpack");
         for (auto& tie_tree : result->tie_trees) {
           for (auto& tree : tie_tree) {
+#ifdef __vita__
+            unpack_and_shrink(tree, tree.static_draws);
+#else
             tree.unpack();
+#endif
           }
         }
       }
@@ -320,7 +365,11 @@ void Loader::loader_thread() {
         auto p = scoped_prof("tfrag-unpack");
         for (auto& t_tree : result->tfrag_trees) {
           for (auto& tree : t_tree) {
+#ifdef __vita__
+            unpack_and_shrink(tree, tree.draws);
+#else
             tree.unpack();
+#endif
           }
         }
       }
@@ -329,6 +378,9 @@ void Loader::loader_thread() {
         auto p = scoped_prof("shrub-unpack");
         for (auto& shrub_tree : result->shrub_trees) {
           shrub_tree.unpack();
+#ifdef __vita__
+          free_memory(shrub_tree.packed_vertices);
+#endif
         }
       }
 
@@ -342,6 +394,11 @@ void Loader::loader_thread() {
       m_initializing_tfrag3_levels[lev] = std::make_unique<LevelData>();  // reset load state
       m_initializing_tfrag3_levels[lev]->level = std::move(result);
       m_level_to_load = "";
+#ifdef __vita__
+      const auto mem = mallinfo();
+      fmt::print("Loaded {}, {} kB of memory are used, {} kB from the system\n", lev,
+                 mem.uordblks / 1024, mem.arena / 1024);
+#endif
       m_file_load_done_cv.notify_all();
     }
   } catch (std::exception& e) {
@@ -357,7 +414,7 @@ const tfrag3::Level& Loader::load_common(TexturePool& tex_pool, const std::strin
   auto data = file_util::read_binary_file(m_base_path / fmt::format("{}.fr3", name));
 
   auto decomp_data = compression::decompress_zstd(data.data(), data.size());
-  data = {};  // save memory
+  free_memory(data);  // save memory
   m_common_level.level = std::make_unique<tfrag3::Level>();
   {
     Serializer ser(std::move(decomp_data));
@@ -454,6 +511,10 @@ void Loader::update_blocking(TexturePool& tex_pool) {
     }
 
     if (missing_levels) {
+#ifdef __vita__
+      // the old levels have to be removed first
+      update(tex_pool);
+#endif
       set_want_levels(m_desired_levels);
     }
   }
@@ -465,7 +526,22 @@ void Loader::update_blocking(TexturePool& tex_pool) {
   }
 }
 
+bool Loader::is_desired_level(const std::string& name) const {
+  return std::find(m_desired_levels.begin(), m_desired_levels.end(), name) !=
+         m_desired_levels.end();
+}
+
 const std::string* Loader::get_most_unloadable_level() {
+#ifdef __vita__
+  for (auto& [name, lev] : m_loaded_tfrag3_levels) {
+    if (lev->frames_since_last_used > 5 && !is_desired_level(name)) {
+      return &name;
+    }
+  }
+  if ((int)m_loaded_tfrag3_levels.size() < m_max_levels) {
+    return nullptr;
+  }
+#endif
   for (auto& [name, lev] : m_loaded_tfrag3_levels) {
     if (lev->frames_since_last_used > 180 &&
         std::find(m_desired_levels.begin(), m_desired_levels.end(), name) ==
@@ -588,8 +664,17 @@ void Loader::update(TexturePool& texture_pool) {
     auto evt = scoped_prof("gpu-unload");
     // try to remove levels.
     Timer unload_timer;
-    if ((int)m_loaded_tfrag3_levels.size() >= m_max_levels) {
-      auto to_unload = get_most_unloadable_level();
+#ifdef __vita__
+    const bool can_unload = true;  // levels which aren't needed are always removed
+#else
+    const bool can_unload = (int)m_loaded_tfrag3_levels.size() >= m_max_levels;
+#endif
+    if (can_unload) {
+      const std::string* to_unload;
+      {
+        std::lock_guard<std::mutex> loader_lock(m_loader_mutex);
+        to_unload = get_most_unloadable_level();
+      }
       if (to_unload) {
         auto& lev = m_loaded_tfrag3_levels.at(*to_unload);
         std::unique_lock<std::mutex> lk(texture_pool.mutex());
@@ -631,7 +716,11 @@ void Loader::update(TexturePool& texture_pool) {
           }
         }
 
-        m_garbage_buffers.push_back(lev->hfrag_indices);
+        for (auto& shrub_buff : lev->shrub_vertex_data) {
+          m_garbage_buffers.push_back(shrub_buff);
+        }
+
+        m_garbage_buffers.push_back(lev->hfrag_vertices);
         m_garbage_buffers.push_back(lev->hfrag_indices);
 
         m_garbage_buffers.push_back(lev->collide_vertices);
@@ -646,6 +735,8 @@ void Loader::update(TexturePool& texture_pool) {
           mercs.erase(it);
         }
 
+        // set_want_levels looks at the loaded levels from another thread
+        std::lock_guard<std::mutex> loader_lock(m_loader_mutex);
         m_loaded_tfrag3_levels.erase(*to_unload);
       }
     }
@@ -669,6 +760,7 @@ void Loader::update(TexturePool& texture_pool) {
       }
     }
   }
+  m_has_garbage = !m_garbage_buffers.empty() || !m_garbage_textures.empty();
 
   if (loader_timer.getMs() > 5) {
     fmt::print("Loader::update slow setup: {:.1f}ms\n", loader_timer.getMs());
