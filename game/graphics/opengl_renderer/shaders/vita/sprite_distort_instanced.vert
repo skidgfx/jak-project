@@ -24,6 +24,7 @@ void main() {
 
   tex_coord = vec2(instance_xyz_s.w, instance_scale_t.w) + st_in * scales.y;
   vec3 position = instance_xyz_s.xyz + xyz_in * scales.x;
-  gl_Position = vec4((position.x - 2048.0) / 256.0, (position.y - 2048.0) / -128.0 * HEIGHT_SCALE,
+  gl_Position = vec4((position.x - 2048.0) / 256.0, (2048.0 - position.y) / 128.0,
                      position.z / 8388608.0 - 1.0, 1.0);
+  gl_Position.y = gl_Position.y * HEIGHT_SCALE;
 }

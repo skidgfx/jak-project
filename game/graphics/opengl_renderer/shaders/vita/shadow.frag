@@ -1,5 +1,5 @@
-uniform vec4 color_uniform;
+uniform vec4 shadow_color;
 
 void main() {
-  gl_FragColor = color_uniform * 2.0;
+  gl_FragColor = shadow_color * 2.0;
 }

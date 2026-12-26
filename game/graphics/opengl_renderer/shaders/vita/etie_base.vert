@@ -35,7 +35,8 @@ void main() {
   transformed.xyz = transformed.xyz / transformed.w;
   // convert from GS coordinates
   transformed.x = (transformed.x - 2048.0) / 256.0;
-  transformed.y = (transformed.y - 2048.0) / -128.0 * SCISSOR_ADJUST * HEIGHT_SCALE;
+  transformed.y = (2048.0 - transformed.y) / 128.0;
+  transformed.y = transformed.y * SCISSOR_ADJUST * HEIGHT_SCALE;
   transformed.z = transformed.z / 8388608.0 - 1.0;
   transformed.xyz = transformed.xyz * transformed.w;
   gl_Position = transformed;

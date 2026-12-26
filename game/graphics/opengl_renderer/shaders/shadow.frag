@@ -1,8 +1,8 @@
 #version 410 core
 
 out vec4 color;
-uniform vec4 color_uniform;
+uniform vec4 shadow_color;
 
 void main() {
-  color = color_uniform * 2;
+  color = shadow_color * 2;
 }
