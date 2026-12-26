@@ -183,6 +183,9 @@
   "Set the backup stack size of a thread. This should only be done on the main-thread.
   This should be done immediately after allocating the main-thread.
    Users can do this if they want a larger or smaller backup stack than the default."
+  (#when (eq? INSTRUCTION_SET 'c)
+    ;; the C compiler can use more stack, and all saved registers are on the stack.
+    (+! stack-size 256))
   (let ((proc (-> this process)))
     (cond
       ((neq? this (-> proc main-thread))

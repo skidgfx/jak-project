@@ -3,6 +3,9 @@
  * Linking of GOAL objects to their code which was compiled ahead of time through C.
  */
 
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <string>
 #include <unordered_map>
 
@@ -61,3 +64,10 @@ void link_object(const char* name, const ObjectFileHeader* ofh, u32 (*intern)(co
 }
 
 }  // namespace aot
+
+extern "C" [[noreturn]] void goal_suspend_overflow(u32 used, u32 size) {
+  fprintf(stderr, "A thread used too much stack to suspend: %d bytes, but it can only save %d\n",
+          (int)used, (int)size);
+  fflush(stderr);
+  abort();
+}

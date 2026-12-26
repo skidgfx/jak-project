@@ -17,29 +17,6 @@ std::string segment_addr(int seg, int offset) {
   return fmt::format("{}({}, {})", seg == DEBUG_SEGMENT ? "OPT_SEG_ADDR" : "SEG_ADDR", seg, offset);
 }
 
-enum class SpecialReg { NONE, PP, ST, OFF, SP };
-
-/*!
- * Registers with a meaning outside of the function. Everything else is just a local variable.
- */
-SpecialReg get_special(const RegVal* rv) {
-  if (!rv->rlet_constraint()) {
-    return SpecialReg::NONE;
-  }
-  switch (rv->rlet_constraint()->id()) {
-    case emitter::R13:
-      return SpecialReg::PP;
-    case emitter::R14:
-      return SpecialReg::ST;
-    case emitter::R15:
-      return SpecialReg::OFF;
-    case emitter::RSP:
-      return SpecialReg::SP;
-    default:
-      return SpecialReg::NONE;
-  }
-}
-
 const char* c_type(RegClass c) {
   switch (c) {
     case RegClass::GPR_64:
@@ -202,6 +179,28 @@ void CEmitter::do_function(FunctionEnv* env) {
     }
   }
 
+  m_special_regs.clear();
+  for (const auto& c : env->constraints()) {
+    if (c.contrain_everywhere) {
+      switch (c.desired_register.id()) {
+        case emitter::R13:
+          m_special_regs[c.ireg.id] = SpecialReg::PP;
+          break;
+        case emitter::R14:
+          m_special_regs[c.ireg.id] = SpecialReg::ST;
+          break;
+        case emitter::R15:
+          m_special_regs[c.ireg.id] = SpecialReg::OFF;
+          break;
+        case emitter::RSP:
+          m_special_regs[c.ireg.id] = SpecialReg::SP;
+          break;
+        default:
+          break;
+      }
+    }
+  }
+
   std::string outer = std::move(m_code);
   m_code.clear();
   for (m_current_ir = 0; m_current_ir < (int)env->code().size(); m_current_ir++) {
@@ -226,7 +225,8 @@ void CEmitter::do_function(FunctionEnv* env) {
   }
   std::unordered_set<int> used;
   for (size_t i = 0; i + 1 < body.size(); i++) {
-    if (body[i] == 'r' && isdigit(body[i + 1]) && (i == 0 || (!isalnum(body[i - 1]) && body[i - 1] != '_'))) {
+    if (body[i] == 'r' && isdigit(body[i + 1]) &&
+        (i == 0 || (!isalnum(body[i - 1]) && body[i - 1] != '_'))) {
       used.insert(atoi(body.c_str() + i + 1));
     }
   }
@@ -259,6 +259,16 @@ void CEmitter::do_function(FunctionEnv* env) {
   m_code += "}\n\n";
 }
 
+/*!
+ * Get the meaning of a register outside of the function. Everything else is just a local variable.
+ * This must use the constraints of the function: casting a RegVal gives a new one which has the
+ * same IRegister, but not the rlet constraint.
+ */
+CEmitter::SpecialReg CEmitter::get_special(const IRegister& ireg) const {
+  const auto it = m_special_regs.find(ireg.id);
+  return it == m_special_regs.end() ? SpecialReg::NONE : it->second;
+}
+
 void CEmitter::line(const std::string& text) {
   m_code += "  ";
   m_code += text;
@@ -270,7 +280,7 @@ std::string CEmitter::label(int ir_idx) {
 }
 
 std::string CEmitter::read(const RegVal* rv) {
-  switch (get_special(rv)) {
+  switch (get_special(rv->ireg())) {
     case SpecialReg::PP:
       return "(u64)PP";
     case SpecialReg::ST:
@@ -285,7 +295,7 @@ std::string CEmitter::read(const RegVal* rv) {
 }
 
 void CEmitter::write(const RegVal* dst, const std::string& value) {
-  switch (get_special(dst)) {
+  switch (get_special(dst->ireg())) {
     case SpecialReg::PP:
       line(fmt::format("PP = (u32)({});", value));
       break;

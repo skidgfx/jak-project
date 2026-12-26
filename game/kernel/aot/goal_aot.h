@@ -249,10 +249,10 @@ INLINE v128 V_SQRTF(v128 a) {
   __builtin_shuffle(a, (uint32x4_t){(c) & 3, ((c) >> 2) & 3, ((c) >> 4) & 3, ((c) >> 6) & 3})
 #define V_SPLAT(a, e) vdupq_n_f32(vgetq_lane_f32(a, e))
 // takes the elements of b where the mask is set
-#define V_BLEND(a, b, m)                                                             \
-  __builtin_shuffle(a, b,                                                            \
-                    (uint32x4_t){((m) & 1) ? 4 : 0, ((m) & 2) ? 5 : 1, ((m) & 4) ? 6 : 2, \
-                                 ((m) & 8) ? 7 : 3})
+#define V_BLEND(a, b, m) \
+  __builtin_shuffle(     \
+      a, b,              \
+      (uint32x4_t){((m) & 1) ? 4 : 0, ((m) & 2) ? 5 : 1, ((m) & 4) ? 6 : 2, ((m) & 8) ? 7 : 3})
 
 ///////////////////////
 // 128-bit integer. MIPS names and argument order.
@@ -288,16 +288,18 @@ INLINE v128 V_SQRTF(v128 a) {
 
 #define VPSRLDQ(a, n) \
   ((n) > 15 ? V_ZERO : vreinterpretq_f32_u8(vextq_u8(AS_U8(a), vdupq_n_u8(0), (n) & 15)))
-#define VPSLLDQ(a, n)                                                                       \
-  ((n) == 0 ? (a)                                                                           \
-            : ((n) > 15 ? V_ZERO                                                            \
-                        : vreinterpretq_f32_u8(vextq_u8(vdupq_n_u8(0), AS_U8(a), (16 - (n)) & 15))))
+#define VPSLLDQ(a, n)       \
+  ((n) == 0                 \
+       ? (a)                \
+       : ((n) > 15 ? V_ZERO \
+                   : vreinterpretq_f32_u8(vextq_u8(vdupq_n_u8(0), AS_U8(a), (16 - (n)) & 15))))
 
-#define VPSHUFLW(a, c)                                                                        \
-  vreinterpretq_f32_u16(__builtin_shuffle(                                                    \
-      AS_U16(a), (uint16x8_t){(c) & 3, ((c) >> 2) & 3, ((c) >> 4) & 3, ((c) >> 6) & 3, 4, 5, 6, 7}))
-#define VPSHUFHW(a, c)                                                                         \
-  vreinterpretq_f32_u16(                                                                       \
+#define VPSHUFLW(a, c)                     \
+  vreinterpretq_f32_u16(__builtin_shuffle( \
+      AS_U16(a),                           \
+      (uint16x8_t){(c) & 3, ((c) >> 2) & 3, ((c) >> 4) & 3, ((c) >> 6) & 3, 4, 5, 6, 7}))
+#define VPSHUFHW(a, c)                                                                           \
+  vreinterpretq_f32_u16(                                                                         \
       __builtin_shuffle(AS_U16(a), (uint16x8_t){0, 1, 2, 3, 4 + ((c) & 3), 4 + (((c) >> 2) & 3), \
                                                 4 + (((c) >> 4) & 3), 4 + (((c) >> 6) & 3)}))
 

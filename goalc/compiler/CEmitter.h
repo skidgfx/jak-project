@@ -7,7 +7,7 @@
  *
  * The object file still holds all static data and link data, and is loaded by the usual linker.
  * Each function in it is replaced with a small descriptor that the runtime points at the C version
- * of the function, which is built into the runtime ahead of time. See game/kernel/common/goal_aot.h
+ * of the function, which is built into the runtime ahead of time. See game/kernel/aot/goal_aot.h
  * for the runtime side.
  */
 
@@ -21,6 +21,7 @@
 
 #include "goalc/emitter/ObjectGenerator.h"
 
+struct IRegister;
 class FileEnv;
 class FunctionEnv;
 class RegVal;
@@ -57,7 +58,11 @@ class CEmitter {
   std::string label(int ir_idx);
 
  private:
+  // registers with a meaning outside of the function
+  enum class SpecialReg { NONE, PP, ST, OFF, SP };
+
   void do_function(FunctionEnv* env);
+  SpecialReg get_special(const IRegister& ireg) const;
   std::string c_function_name(const FunctionEnv* env) const;
   std::string c_function_decl(FunctionEnv* env, bool names) const;
 
@@ -72,6 +77,7 @@ class CEmitter {
   std::string m_code;
   int m_current_ir = -1;
   std::unordered_set<int> m_jump_targets;
+  std::unordered_map<int, SpecialReg> m_special_regs;
 };
 
 // C identifier for a GOAL name

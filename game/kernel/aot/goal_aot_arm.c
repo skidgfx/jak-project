@@ -1,7 +1,7 @@
 /*!
  * @file goal_aot_arm.c
- * Context switching for GOAL threads, and calls between GOAL and C, for GOAL code which was compiled
- * through C. These replace the asm-funcs in gkernel.gc.
+ * Context switching for GOAL threads, and calls between GOAL and C, for GOAL code which was
+ * compiled through C. These replace the asm-funcs in gkernel.gc.
  *
  * A suspended context (kernel, thread, or catch frame) is just a stack pointer: the saved registers
  * are pushed on the stack before switching (see SAVE).
@@ -44,17 +44,18 @@ void goal_break(void) {
 }
 
 // 96 bytes, keeps the stack aligned
-#define SAVE                \
-  "push {r4-r9, lr}\n"      \
-  "sub sp, sp, #4\n"        \
+#define SAVE           \
+  "push {r4-r9, lr}\n" \
+  "sub sp, sp, #4\n"   \
   "vpush {d8-d15}\n"
-#define RESTORE_AND_RETURN  \
-  "vpop {d8-d15}\n"         \
-  "add sp, sp, #4\n"        \
+#define RESTORE_AND_RETURN \
+  "vpop {d8-d15}\n"        \
+  "add sp, sp, #4\n"       \
   "pop {r4-r9, pc}\n"
 
 #define ASM_FUNC(name) \
-  ".global " name "\n" \
+  ".global " name      \
+  "\n"                 \
   ".type " name ", %function\n" name ":\n"
 
 __asm__(
@@ -180,6 +181,8 @@ __asm__(
     "pop {r4-r11, pc}\n"
     ".ltorg\n");
 
+// too much stack has been used and we can't suspend!
+extern void goal_suspend_overflow(u32 used, u32 size) __attribute__((noreturn));
 extern void goal_asm_return_from_thread(void) __attribute__((noreturn));
 extern void goal_asm_return_from_thread_dead(void) __attribute__((noreturn));
 
@@ -224,7 +227,8 @@ __attribute__((used)) u32 goal_c_thread_suspend(u32 sp) {
   L32(thread, THREAD_PC) = 0;  // the return address is on the stack
   L32(thread, THREAD_SP) = sp - GOAL_BASE;
   if (L32(thread, THREAD_STACK_TOP) - L32(thread, THREAD_SP) > L32(thread, THREAD_STACK_SIZE)) {
-    goal_break();  // too much stack has been used and we can't suspend!
+    goal_suspend_overflow(L32(thread, THREAD_STACK_TOP) - L32(thread, THREAD_SP),
+                          L32(thread, THREAD_STACK_SIZE));
   }
   L32(L32(thread, THREAD_PROCESS), PROCESS_STATUS) = goal_sym_suspended;
   copy_stack(thread, 1);
@@ -233,8 +237,8 @@ __attribute__((used)) u32 goal_c_thread_suspend(u32 sp) {
 }
 
 /*!
- * Called on the kernel's stack. Returns the thread's stack pointer in r0. If the thread should run a
- * new function, returns the thread in r1, otherwise 0.
+ * Called on the kernel's stack. Returns the thread's stack pointer in r0. If the thread should run
+ * a new function, returns the thread in r1, otherwise 0.
  */
 __attribute__((used)) u64 goal_c_thread_resume(u32 thread, u32 kernel_sp) {
   goal_kernel_sp = kernel_sp;
@@ -266,7 +270,7 @@ __attribute__((used)) u64 goal_c_catch(u32 allocation, u32 type, const u64* args
   L32(PP, PROCESS_STACK_FRAME_TOP) = frame;
   const u64_una* p = GOAL_PTR(u64_una, args[2], 0);
   const u64 ret = ((u64(*)(u64, u64, u64, u64, u64, u64))GOAL_FUNC(args[1]))(p[0], p[1], p[2], p[3],
-                                                                            p[4], p[5]);
+                                                                             p[4], p[5]);
   L32(PP, PROCESS_STACK_FRAME_TOP) = L32(L32(PP, PROCESS_STACK_FRAME_TOP), CATCH_FRAME_NEXT);
   return ret;
 }

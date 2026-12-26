@@ -39,7 +39,7 @@ set(SDL_X11_XTEST OFF CACHE BOOL "" FORCE)
 # game/system/ps4/SDL_ps4video.c (VideoOut + ps4gl), compiled into SDL's private driver slot by
 # CMakeLists.txt; SDL_VIDEO_DRIVER_PRIVATE and SDL_VIDEO_OPENGL are set here so SDL's generated
 # config has them (SDL itself never sets the first, and finds no GL headers for the second).
-if(OG_CONSOLE_BUILD)
+if(OG_CONSOLE_BUILD AND NOT VITA)
     set(SDL_UNIX_CONSOLE_BUILD ON CACHE BOOL "" FORCE)
     set(SDL_X11 OFF CACHE BOOL "" FORCE)
     set(SDL_WAYLAND OFF CACHE BOOL "" FORCE)

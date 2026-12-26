@@ -142,8 +142,10 @@ elseif(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
     endif()
     if(OG_ARM32)
         string(REPLACE "-mavx" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
+        # the PS2 and x86 have signed chars, and the game relies on it.
         # -Wpsabi only reports ABI differences with GCC versions from before 7.1
-        set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wno-psabi")
+        set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fsigned-char -Wno-psabi")
+        set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -fsigned-char")
     endif()
     set(THIRDPARTY_IGNORED_WARNINGS "-w")
 elseif(CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang")
@@ -404,7 +406,12 @@ build_third_party_lib(xdelta3 xdelta3)
 
 # discord rich presence
 include_directories(third-party/discord-rpc/include)
-build_third_party_lib(discord-rpc discord-rpc)
+if(VITA)
+    # no Discord there
+    add_library(discord-rpc STATIC game/external/discord_rpc_stub.cpp)
+else()
+    build_third_party_lib(discord-rpc discord-rpc)
+endif()
 
 # build zydis third party library for disassembling x86
 # TODO - Once under CMake 3.13's policy CMP0077, override with `set()` instead

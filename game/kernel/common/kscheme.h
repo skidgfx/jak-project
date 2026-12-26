@@ -38,6 +38,9 @@ u64 call_goal_on_stack(Ptr<Function> f, u64 rsp, u64 st, void* offset);
 // align the host stack for each ABI
 #ifdef __aarch64__
 constexpr u64 GOAL_STACK_TOP_OFFSET = 16;
+#elif defined __arm__
+// aot::Adapter reads all 8 arguments, even if fewer were pushed on the stack.
+constexpr u64 GOAL_STACK_TOP_OFFSET = 64;
 #else
 constexpr u64 GOAL_STACK_TOP_OFFSET = 8;
 #endif

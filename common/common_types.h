@@ -51,6 +51,13 @@ static_assert(sizeof(u128) == 16, "u128");
 #define OG_CONSOLE_DATA_ROOT "/data/opengoal"
 #endif
 
+// PlayStation Vita homebrew (VitaSDK)
+#if defined __vita__
+#define OG_PLATFORM_VITA
+#define OS_POSIX
+#define OG_CONSOLE_DATA_ROOT "ux0:data/opengoal"
+#endif
+
 // Hosts that use the System V x86-64 calling convention with plain (non-underscored) symbol
 // names, so they share the *_systemv GOAL trampolines: Linux and FreeBSD (including the consoles).
 #if defined __x86_64__ && (defined __linux__ || defined __FreeBSD__)
