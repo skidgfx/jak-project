@@ -2,7 +2,7 @@
 
 #include "game/system/hid/sdl_util.h"
 
-#include "third-party/glad/include/glad/glad.h"
+#include "game/graphics/opengl_renderer/gl_api.h"
 
 namespace tests {
 void to_json(json& j, const GPUTestOutput& obj) {

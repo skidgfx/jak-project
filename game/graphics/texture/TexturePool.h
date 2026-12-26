@@ -15,7 +15,7 @@
 #include "game/graphics/texture/TextureConverter.h"
 #include "game/graphics/texture/TextureID.h"
 
-#include "third-party/glad/include/glad/glad.h"
+#include "game/graphics/opengl_renderer/gl_api.h"
 
 // verify all texture lookups.
 // will make texture lookups slower and likely caused dropped frames when loading

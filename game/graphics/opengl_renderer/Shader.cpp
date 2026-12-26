@@ -1,10 +1,51 @@
 #include "Shader.h"
 
+#include <regex>
+
 #include "common/log/log.h"
 #include "common/util/Assert.h"
 #include "common/util/FileUtil.h"
 
 #include "game/graphics/pipelines/opengl.h"
+
+#ifdef OG_GLES_SHADERS
+namespace {
+
+/*!
+ * Attribute locations of a shader in the vita folder. They are in comments, as in:
+ *   attribute vec3 position_in;  // 0
+ */
+std::vector<std::pair<int, std::string>> find_attributes(const std::string& src) {
+  static const std::regex attribute("attribute \\w+ (\\w+); *// (\\d+)");
+  std::vector<std::pair<int, std::string>> result;
+  for (auto it = std::sregex_iterator(src.begin(), src.end(), attribute);
+       it != std::sregex_iterator(); ++it) {
+    result.emplace_back(std::stoi((*it)[2]), (*it)[1]);
+  }
+  return result;
+}
+
+std::string get_shader_header(bool vertex) {
+#ifdef __vita__
+  (void)vertex;
+  return "#define UNIFORM_BLOCK uniform\n";
+#else
+  std::string result =
+      "#version 410 core\n"
+      "#define UNIFORM_BLOCK layout(std140) uniform\n"
+      "#define texture2D texture\n"
+      "#define texture2DLod textureLod\n";
+  if (vertex) {
+    result += "#define attribute in\n#define varying out\n";
+  } else {
+    result += "#define varying in\nout vec4 frag_color;\n#define gl_FragColor frag_color\n";
+  }
+  return result;
+#endif
+}
+
+}  // namespace
+#endif
 
 Shader::Shader(const std::string& shader_name, GameVersion version) : m_name(shader_name) {
   const std::string height_scale = version == GameVersion::Jak1 ? "1.0" : "0.5";
@@ -12,15 +53,28 @@ Shader::Shader(const std::string& shader_name, GameVersion version) : m_name(sha
   const std::string scissor_adjust = "512.0 / " + scissor_height;
 
   // read the shader source
-  auto vert_src =
-      file_util::read_text_file(file_util::get_file_path({shader_folder, shader_name + ".vert"}));
-  auto frag_src =
-      file_util::read_text_file(file_util::get_file_path({shader_folder, shader_name + ".frag"}));
+#ifdef OG_GLES_SHADERS
+  const auto shader_path = file_util::get_file_path({shader_folder, "vita", shader_name});
+  if (!file_util::file_exists(shader_path + ".vert")) {
+    // not needed for jak 1. This is only an error if it is used.
+    return;
+  }
+#else
+  const auto shader_path = file_util::get_file_path({shader_folder, shader_name});
+#endif
+  auto vert_src = file_util::read_text_file(shader_path + ".vert");
+  auto frag_src = file_util::read_text_file(shader_path + ".frag");
 
   vert_src = std::regex_replace(vert_src, std::regex("HEIGHT_SCALE"), height_scale);
   vert_src = std::regex_replace(vert_src, std::regex("SCISSOR_HEIGHT"), scissor_height);
   frag_src = std::regex_replace(frag_src, std::regex("SCISSOR_HEIGHT"), scissor_height);
   vert_src = std::regex_replace(vert_src, std::regex("SCISSOR_ADJUST"), "(" + scissor_adjust + ")");
+
+#ifdef OG_GLES_SHADERS
+  const auto attributes = find_attributes(vert_src);
+  vert_src = get_shader_header(true) + vert_src;
+  frag_src = get_shader_header(false) + frag_src;
+#endif
 
   m_vert_shader = glCreateShader(GL_VERTEX_SHADER);
   const char* src = vert_src.c_str();
@@ -55,6 +109,11 @@ Shader::Shader(const std::string& shader_name, GameVersion version) : m_name(sha
   m_program = glCreateProgram();
   glAttachShader(m_program, m_vert_shader);
   glAttachShader(m_program, m_frag_shader);
+#ifdef OG_GLES_SHADERS
+  for (const auto& [location, name] : attributes) {
+    glBindAttribLocation(m_program, location, name.c_str());
+  }
+#endif
   glLinkProgram(m_program);
 
   glGetProgramiv(m_program, GL_LINK_STATUS, &compile_ok);
@@ -75,8 +134,8 @@ Shader::Shader(const std::string& shader_name, GameVersion version) : m_name(sha
     }
   }
   // assuming that the bones uniform block is always using binding point 1
-  GLint bonesLoc = glGetUniformBlockIndex(m_program, "ub_bones");
-  if (bonesLoc != -1) {
+  GLuint bonesLoc = glGetUniformBlockIndex(m_program, "ub_bones");
+  if (bonesLoc != GL_INVALID_INDEX) {
     glUniformBlockBinding(m_program, bonesLoc, 1);
   }
 
@@ -139,6 +198,12 @@ ShaderLibrary::ShaderLibrary(GameVersion version) {
   at(ShaderId::CAR_TEXTURE_LAYER) = {"car_texture_layer", version};
   at(ShaderId::MOTION_BLUR) = {"motion_blur", version};
   at(ShaderId::MOVIE_YUV) = {"movie_yuv", version};
+
+#ifdef OG_GLES_SHADERS
+  // only jak 1 is supported.
+  ASSERT(version == GameVersion::Jak1);
+  return;
+#endif
 
   for (auto& shader : m_shaders) {
     ASSERT_MSG(shader.okay(), "error compiling shader");

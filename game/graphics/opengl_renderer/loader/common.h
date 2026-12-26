@@ -6,7 +6,7 @@
 
 #include "game/graphics/texture/TexturePool.h"
 
-#include "third-party/glad/include/glad/glad.h"
+#include "game/graphics/opengl_renderer/gl_api.h"
 
 struct LevelData {
   std::unique_ptr<tfrag3::Level> level;

@@ -1,0 +1,8 @@
+attribute vec3 position_in;  // 0
+
+varying vec3 tex_coord;
+
+void main() {
+  gl_Position = vec4(position_in.x * 2.0 - 1.0, position_in.y * 2.0 - 1.0, 0.0, 1.0);
+  tex_coord = position_in;
+}

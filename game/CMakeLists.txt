@@ -416,6 +416,11 @@ elseif (NOT OG_CONSOLE_BUILD OR (OG_ARM32 AND CMAKE_SYSTEM_NAME STREQUAL "Linux"
     target_link_libraries(runtime pthread dl)
 endif ()
 
+option(OG_GLES_SHADERS "Render jak 1 with the shaders for the PS Vita" OFF)
+if (OG_GLES_SHADERS OR VITA)
+    target_compile_definitions(runtime PUBLIC OG_GLES_SHADERS)
+endif ()
+
 if (TARGET ffmpeg)
     target_sources(runtime PRIVATE graphics/video/FFmpegVideoDecoder.cpp)
     target_compile_definitions(runtime PRIVATE OPENGOAL_FFMPEG)
