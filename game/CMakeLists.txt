@@ -432,6 +432,23 @@ if (OG_ARM32)
     endif ()
     target_link_libraries(runtime ${GOAL_AOT_LIBRARY})
 endif ()
+if (VITA)
+    include("${VITASDK}/share/vita.cmake" REQUIRED)
+    set(VITA_SAMPLES ${VITASDK}/share/gcc-arm-vita-eabi/samples/common)
+    target_sources(gk PRIVATE system/vita/vita_main.cpp system/vita/posix_stubs.c ${VITA_SAMPLES}/debugScreen.c)
+    target_include_directories(gk PRIVATE ${VITA_SAMPLES})
+    target_link_libraries(gk PRIVATE -pthread SceDisplay_stub ScePower_stub)
+    # extended memory mode, 365 MB for the program
+    set(VITA_MKSFOEX_FLAGS "${VITA_MKSFOEX_FLAGS} -d ATTRIBUTE2=12")
+    vita_create_self(eboot.bin gk UNSAFE)
+    set(VITA_GAME_DATA "" CACHE PATH "Folder to put in the VPK as data/")
+    set(VITA_VPK_FILES "")
+    if (VITA_GAME_DATA)
+        list(APPEND VITA_VPK_FILES FILE ${VITA_GAME_DATA} data)
+    endif ()
+    vita_create_vpk(opengoal.vpk "JAKG00001" eboot.bin
+            VERSION "00.01" NAME "OpenGOAL Jak 1 (test)" ${VITA_VPK_FILES})
+endif ()
 if (PS4)
     # ps4-kit (included by the top-level CMakeLists.txt): its runtime (heap, stdio locking, file
     # layer, crash log) and eboot.bin packaging; OpenGL through ps4gl.

@@ -243,6 +243,20 @@ if(UNIX AND NOT APPLE)
     list(APPEND CMAKE_LIBRARY_PATH "/usr/lib64")
 endif()
 
+if(VITA)
+    # gk is linked with -pthread, which includes all of the library. Another -lpthread from
+    # find_package(Threads) would define it twice.
+    set(CMAKE_HAVE_LIBC_PTHREAD 1 CACHE INTERNAL "")
+    # the tool that makes the executable doesn't support the relocations of -fPIC code, which some
+    # libraries ask for
+    set(CMAKE_C_COMPILE_OPTIONS_PIC "")
+    set(CMAKE_CXX_COMPILE_OPTIONS_PIC "")
+    # the OpenSL ES header in VitaSDK has no library
+    set(USE_OPENSL "" CACHE INTERNAL "")
+    # headers which are missing in VitaSDK
+    include_directories(BEFORE SYSTEM game/system/vita/compat)
+endif()
+
 # includes relative to top level jak-project folder
 include_directories(./)
 
@@ -296,6 +310,11 @@ add_definitions(-DSQLITE_THREADSAFE=1)
 add_definitions(-DSQLITE_ENABLE_JSON1)
 add_definitions(-DSQLITE_ENABLE_RTREE)
 build_third_party_lib(sqlite3 sqlite3)
+if(VITA)
+    # no file locking, only used by the editor of Jak 2 and 3
+    target_compile_definitions(sqlite3 PRIVATE SQLITE_OS_OTHER=1)
+    target_sources(sqlite3 PRIVATE ${CMAKE_SOURCE_DIR}/game/system/vita/sqlite_os_vita.c)
+endif()
 
 # build tree-sitter parser
 include_directories(third-party/tree-sitter/tree-sitter/lib/include)

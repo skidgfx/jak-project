@@ -29,6 +29,10 @@ size_t get_peak_rss() {
     return 0;
   }
 }
+#elif defined(OG_PLATFORM_VITA)
+size_t get_peak_rss() {
+  return 0;
+}
 #else
 #include <sys/resource.h>
 size_t get_peak_rss() {
@@ -131,12 +135,6 @@ void setup_cpu_info_linux(CpuInfo& info) {
 #endif
 #endif
 
-#if defined(__arm__)
-  // required for the build
-  info.brand = "ARM";
-  info.has_neon = true;
-#endif
-
 #if defined(__x86_64__)
   int result[4];
   __cpuidex(result, 1, 0);
@@ -198,6 +196,12 @@ void setup_cpu_info() {
 #else
   gCpuInfo.brand = "Unknown Brand";
   gCpuInfo.model = "Unknown Model";
+#endif
+
+#if defined(__arm__)
+  // required for the build
+  gCpuInfo.brand = "ARM";
+  gCpuInfo.has_neon = true;
 #endif
 
   printf("-------- CPU Information --------\n");

@@ -57,7 +57,8 @@ struct IopThread {
 
   IopThread(std::string n, void (*f)(), s32 ID, u32 pri)
       : name(std::move(n)), function(f), priority(pri), thID(ID) {
-    thread = co_create(0x300000, functionWrapper);
+    // the Vita doesn't have enough memory for the usual size
+    thread = co_create(sizeof(void*) == 4 ? 0x40000 : 0x300000, functionWrapper);
   }
 
   ~IopThread() { co_delete(thread); }

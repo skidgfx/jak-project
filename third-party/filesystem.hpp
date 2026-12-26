@@ -80,6 +80,8 @@
 #define GHC_OS_QNX
 #elif defined(__HAIKU__)
 #define GHC_OS_HAIKU
+#elif defined(__vita__)
+#define GHC_OS_VITA
 #else
 #error "Operating system currently not supported!"
 #endif
@@ -3252,6 +3254,10 @@ GHC_INLINE bool path::is_absolute() const
 {
 #ifdef GHC_OS_WINDOWS
     return has_root_name() && has_root_directory();
+#elif defined(GHC_OS_VITA)
+    // OpenGOAL: absolute paths start with a device name, like "ux0:data"
+    const auto colon = _path.find(':');
+    return has_root_directory() || (colon != impl_string_type::npos && _path.find(preferred_separator) > colon);
 #else
     return has_root_directory();
 #endif

@@ -1,3 +1,8 @@
+#ifdef __vita__
+// Included by the standard library's headers. sif_ee.h defines macros with the names of its enums.
+#include <psp2common/kernel/iofilemgr.h>
+#endif
+
 #include "sif_ee.h"
 
 #include <cstdio>

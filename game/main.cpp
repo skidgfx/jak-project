@@ -25,6 +25,9 @@
 
 #include "third-party/CLI11.hpp"
 
+#ifdef OG_PLATFORM_VITA
+#include "game/system/vita/vita_main.h"
+#endif
 #ifdef OG_PLATFORM_PS4
 #include <cstdlib>
 
@@ -46,7 +49,10 @@ __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
  * @param verbose : should we print debug-level messages to stdout?
  */
 void setup_logging(const std::string& game_name, bool verbose, bool disable_ansi_colors) {
+#ifndef OG_PLATFORM_VITA
+  // on the Vita, vita_init_log writes stdout to a file. The project folder can be read-only there.
   lg::set_file(game_name);
+#endif
   if (verbose) {
     lg::set_file_level(lg::level::debug);
     lg::set_stdout_level(lg::level::debug);
@@ -178,6 +184,18 @@ int main(int argc, char** argv) {
   console_argv.push_back(nullptr);
   argc = (int)console_args.size();
   argv = console_argv.data();
+#endif
+#ifdef OG_PLATFORM_VITA
+  // The Vita starts the program with no arguments.
+  vita_init_log();
+  std::vector<std::string> vita_args = vita_get_args();
+  std::vector<char*> vita_argv;
+  for (auto& arg : vita_args) {
+    vita_argv.push_back(arg.data());
+  }
+  vita_argv.push_back(nullptr);
+  argc = (int)vita_args.size();
+  argv = vita_argv.data();
 #endif
   CLI11_PARSE(app, argc, argv);
 

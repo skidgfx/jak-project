@@ -110,3 +110,30 @@ yet. `tools/console/exec_mem_test` builds for the PS5 with the
 
 `tools/console/exec_mem_test` checks whether the console lets the process run code it writes at
 runtime, which the GOAL runtime needs. It writes its result to `/data/opengoal/exec_mem_test.txt`.
+
+## PS Vita (experiment)
+
+Jak 1 only. The game's code loads and its main loop runs, but there's no renderer, sound or
+controller input yet, so there's nothing to play. The Vita is a 32-bit ARM console, so GOAL code can't be
+compiled to machine code by `goalc`. Instead, `goalc --emit-c` writes C code, which is compiled for
+ARM and linked into `gk` (see `game/kernel/aot/`). The object files in the CGOs then contain only the
+data, so they have to be made by the same `goalc` run.
+
+It needs [VitaSDK](https://vitasdk.org), set up with the `VITASDK` environment variable:
+
+```sh
+goalc --game jak1 --emit-c $PWD/aot-src -c '(make-group "all-code" :force #t)'
+make -j8 -f scripts/console/aot.mk SRC=$PWD/aot-src OUT=$PWD/aot-vita CROSS=arm-vita-eabi-
+cmake -B build-vita -G Ninja -DCMAKE_BUILD_TYPE=Release -DSTATICALLY_LINK=ON \
+      -DCMAKE_TOOLCHAIN_FILE=$VITASDK/share/vita.toolchain.cmake \
+      -DGOAL_AOT_LIBRARY=$PWD/aot-vita/libaot.a -DVITA_GAME_DATA=<folder>
+ninja -C build-vita opengoal.vpk-vpk        # -> build-vita/game/opengoal.vpk
+```
+
+`VITA_GAME_DATA` is put in the VPK as the project folder, so it contains `out/jak1/iso/`. With an
+`expected.txt` that contains lines printed by `(format 0 " = ~D [t-name]~%" ...)`, the program checks
+that these lines are printed. The log is shown on the screen and written to
+`ux0:data/opengoal/log.txt`; arguments can be put in `ux0:data/opengoal/gk-args.txt`.
+
+`linux-armhf.cmake` builds `gk` for 32-bit ARM Linux, which runs with `qemu-arm` and is easier to
+debug.

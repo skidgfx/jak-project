@@ -151,6 +151,10 @@ int set_socket_timeout(int socket, long microSeconds) {
 #endif
 }
 
+#if defined(OG_PLATFORM_VITA) && !defined(MSG_NOSIGNAL)
+#define MSG_NOSIGNAL 0
+#endif
+
 int write_to_socket(int socket, const char* buf, int len) {
   int bytes_wrote = 0;
 #ifdef OS_POSIX

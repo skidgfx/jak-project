@@ -95,6 +95,11 @@
 	#endif
 #endif
 
+// OpenGOAL: for newlib without __BYTE_ORDER, like on the Vita
+#if !defined(__BYTE_ORDER) && defined(__vita__)
+	#define __BYTE_ORDER __LITTLE_ENDIAN
+#endif
+
 #if !defined(__BYTE_ORDER)
 	#error __BYTE_ORDER undefined. Compile with -D__BYTE_ORDER=1234 for little endian or -D__BYTE_ORDER=4321 for big endian.
 #endif
