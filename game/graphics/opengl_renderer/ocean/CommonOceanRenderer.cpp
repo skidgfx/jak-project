@@ -455,6 +455,7 @@ void reverse_indices(u32* indices, u32 count) {
 }
 
 void CommonOceanRenderer::flush_mid(SharedRenderState* render_state, ScopedProfilerNode& prof) {
+  OG_VITA_TIME("ocean mid draws");
   glBindVertexArray(m_ogl.vao);
   glBindBuffer(GL_ARRAY_BUFFER, m_ogl.vertex_buffer);
   glEnable(GL_PRIMITIVE_RESTART);

@@ -474,17 +474,22 @@ void Tie3::setup_tree(int idx,
     return;
   }
 
+  OG_VITA_TIME("tie setup");
+
   // update time of day
   if (m_color_result.size() < tree.colors->color_count) {
     m_color_result.resize(tree.colors->color_count);
   }
 
-  interp_time_of_day(settings.camera.itimes, *tree.colors, m_color_result.data());
+  {
+    OG_VITA_TIME("tie colors");
+    interp_time_of_day(settings.camera.itimes, *tree.colors, m_color_result.data());
 
-  glActiveTexture(GL_TEXTURE10);
-  glBindTexture(GL_TEXTURE_1D, tree.time_of_day_texture);
-  glTexSubImage1D(GL_TEXTURE_1D, 0, 0, tree.colors->color_count, GL_RGBA,
-                  GL_UNSIGNED_INT_8_8_8_8_REV, m_color_result.data());
+    glActiveTexture(GL_TEXTURE10);
+    glBindTexture(GL_TEXTURE_1D, tree.time_of_day_texture);
+    glTexSubImage1D(GL_TEXTURE_1D, 0, 0, tree.colors->color_count, GL_RGBA,
+                    GL_UNSIGNED_INT_8_8_8_8_REV, m_color_result.data());
+  }
 
   // update proto vis mask
   if (proto_vis_data) {

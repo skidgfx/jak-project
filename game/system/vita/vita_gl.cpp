@@ -11,6 +11,7 @@
 #include "vita_gl.h"
 
 #include <algorithm>
+#include <array>
 #include <cstring>
 #include <malloc.h>
 #include <map>
@@ -49,6 +50,8 @@
 #undef glDrawElementsInstanced
 #undef glDrawArrays
 #undef glDrawArraysInstanced
+#undef glBindTexture
+#undef glDeleteTextures
 #undef glGetUniformLocation
 #undef glUseProgram
 #undef glBlendFuncSeparate
@@ -87,6 +90,24 @@ struct IndexList {
     return data.get() + size;
   }
 } g_indices;
+
+// The memory of a texture that changes every frame. The GPU may still read what the last frames use.
+struct DynamicTexture {
+  static constexpr int kNumBuffers = 4;
+  std::array<void*, kNumBuffers> buffers = {};
+  size_t size = 0;
+  int next = 0;
+};
+std::unordered_map<GLuint, DynamicTexture> g_dynamic_textures;
+GLuint g_last_bound_texture = 0;
+
+struct UniformLocation {
+  std::string name;
+  GLint location;
+};
+// By program and address of the name. The names are nearly always literals.
+std::unordered_map<u64, UniformLocation> g_uniform_locations;
+
 bool g_can_draw = true;
 GLuint g_program = 0;
 
@@ -497,7 +518,55 @@ void draw_arrays_instanced(GLenum mode, GLint first, GLsizei count, GLsizei inst
 }
 
 GLint get_uniform_location(GLuint program, const char* name) {
-  return g_can_draw && program ? glGetUniformLocation(program, name) : -1;
+  if (!g_can_draw || !program) {
+    return -1;
+  }
+  // The renderers do this for every draw, and it's slow in vitaGL: it compares lots of strings.
+  auto& cached = g_uniform_locations[((u64)program << 32) | (uintptr_t)name];
+  if (cached.name != name) {
+    cached.name = name;
+    cached.location = glGetUniformLocation(program, name);
+  }
+  return cached.location;
+}
+
+void bind_texture(GLenum target, GLuint texture) {
+  g_last_bound_texture = texture;
+  glBindTexture(target, texture);
+}
+
+void delete_textures(GLsizei count, const GLuint* textures) {
+  for (GLsizei i = 0; i < count; i++) {
+    const auto it = g_dynamic_textures.find(textures[i]);
+    if (it != g_dynamic_textures.end()) {
+      for (void* buffer : it->second.buffers) {
+        vglLazyFree(buffer);
+      }
+      g_dynamic_textures.erase(it);
+    }
+  }
+  glDeleteTextures(count, textures);
+}
+
+void update_dynamic_texture(size_t size, const void* pixels) {
+  // In vitaGL this makes a copy of the texture, by reading from memory that's slow to read. There
+  // is no need for the old colors, so switch between a few buffers instead.
+  ASSERT(g_last_bound_texture);
+  auto& texture = g_dynamic_textures[g_last_bound_texture];
+  if (texture.size < size) {
+    for (auto& buffer : texture.buffers) {
+      if (buffer) {
+        vglLazyFree(buffer);
+      }
+      buffer = vglForceAlloc(size, GL_TRUE);
+      ASSERT(buffer);
+    }
+    texture.size = size;
+  }
+  void* buffer = texture.buffers[texture.next];
+  texture.next = (texture.next + 1) % DynamicTexture::kNumBuffers;
+  memcpy(buffer, pixels, size);
+  sceGxmTextureSetData(vglGetGxmTexture(GL_TEXTURE_2D), buffer);
 }
 
 void use_program(GLuint program) {

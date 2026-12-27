@@ -1202,6 +1202,13 @@ void Merc2::flush_draw_buckets(SharedRenderState* render_state,
     stats->num_bones_uploaded += m_next_free_bone_vector;
 
     glBindBuffer(GL_UNIFORM_BUFFER, m_bones_buffer);
+#ifdef __vita__
+    // Get a new buffer, or vitaGL makes a copy of all of the old one, which is very slow. All draws
+    // use the size of the largest skeleton, so there must be some space after the last one.
+    glBufferData(GL_UNIFORM_BUFFER,
+                 (m_next_free_bone_vector + MAX_SKEL_BONES * 8) * sizeof(math::Vector4f), nullptr,
+                 GL_STREAM_DRAW);
+#endif
     glBufferSubData(GL_UNIFORM_BUFFER, 0, m_next_free_bone_vector * sizeof(math::Vector4f),
                     m_shader_bone_vector_buffer);
     glBindBuffer(GL_UNIFORM_BUFFER, 0);

@@ -120,16 +120,12 @@ class OceanMid {
 
   Vf m_vu_data[1024];
 
-  void sq_buffer(Mask mask, const Vf& val, u16 addr) {
+  REALLY_INLINE void sq_buffer(Mask mask, const Vf& val, u16 addr) {
     ASSERT(addr < 1024);
-    for (int i = 0; i < 4; i++) {
-      if ((u64)mask & (1 << i)) {
-        m_vu_data[addr].data[i] = val[i];
-      }
-    }
+    m_vu_data[addr].move(mask, val);
   }
 
-  void ilw_buffer(Mask mask, u16& dest, u16 addr) {
+  REALLY_INLINE void ilw_buffer(Mask mask, u16& dest, u16 addr) {
     ASSERT(addr < 1024);
     switch (mask) {
       case Mask::x:
@@ -149,7 +145,7 @@ class OceanMid {
     }
   }
 
-  void isw_buffer(Mask mask, u16 src, u16 addr) {
+  REALLY_INLINE void isw_buffer(Mask mask, u16 src, u16 addr) {
     ASSERT(addr < 1024);
     u32 val32 = src;
     switch (mask) {
@@ -170,13 +166,9 @@ class OceanMid {
     }
   }
 
-  void lq_buffer(Mask mask, Vf& dest, u16 addr) {
+  REALLY_INLINE void lq_buffer(Mask mask, Vf& dest, u16 addr) {
     ASSERT(addr < 1024);
-    for (int i = 0; i < 4; i++) {
-      if ((u64)mask & (1 << i)) {
-        dest[i] = m_vu_data[addr].data[i];
-      }
-    }
+    dest.move(mask, m_vu_data[addr]);
   }
 
   struct Vu {

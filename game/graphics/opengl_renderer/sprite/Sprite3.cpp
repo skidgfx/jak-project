@@ -714,13 +714,17 @@ void Sprite3::transform_vertices() {
 void Sprite3::flush_sprites(SharedRenderState* render_state,
                             ScopedProfilerNode& prof,
                             bool double_draw) {
+  OG_VITA_TIME("sprite draws");
   glBindVertexArray(m_ogl.vao);
 
   glEnable(GL_PRIMITIVE_RESTART);
   glPrimitiveRestartIndex(UINT32_MAX);
 
 #ifdef OG_GLES_SHADERS
-  transform_vertices();
+  {
+    OG_VITA_TIME("sprite transform");
+    transform_vertices();
+  }
 #endif
 
   // upload vertex buffer

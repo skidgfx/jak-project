@@ -144,11 +144,15 @@ void OceanMidAndFar::render_jak1(DmaFollower& dma,
 
   {
     auto p = prof.make_scoped_child("texture");
+    OG_VITA_TIME("ocean texture");
     m_texture_renderer.handle_ocean_texture_jak1(dma, render_state, p);
   }
 
-  handle_ocean_far(dma, render_state, prof);
-  m_direct.flush_pending(render_state, prof);
+  {
+    OG_VITA_TIME("ocean far");
+    handle_ocean_far(dma, render_state, prof);
+    m_direct.flush_pending(render_state, prof);
+  }
 
   m_direct.set_mipmap(true);
   handle_ocean_mid(dma, render_state, prof);

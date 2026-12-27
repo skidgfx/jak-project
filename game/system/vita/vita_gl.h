@@ -12,6 +12,7 @@
 #include <vitaGL.h>
 
 #include "common/common_types.h"
+#include "common/util/Timer.h"
 
 #ifndef GLAPIENTRY
 #define GLAPIENTRY
@@ -60,6 +61,21 @@ void swap_buffers();
 void add_time(const std::string& name, double seconds);
 
 /*!
+ * Measure how long the rest of the block takes.
+ */
+class ScopedTime {
+ public:
+  explicit ScopedTime(const char* name) : m_name(name) {}
+  ScopedTime(const ScopedTime&) = delete;
+  ScopedTime& operator=(const ScopedTime&) = delete;
+  ~ScopedTime() { add_time(m_name, m_timer.getSeconds()); }
+
+ private:
+  const char* m_name;
+  Timer m_timer;
+};
+
+/*!
  * Also write to the log how much time the thread that calls this uses.
  */
 void add_this_thread(const std::string& name);
@@ -99,6 +115,15 @@ void multi_draw_elements(GLenum mode,
                          GLsizei draw_count);
 void draw_arrays(GLenum mode, GLint first, GLsizei count);
 void draw_arrays_instanced(GLenum mode, GLint first, GLsizei count, GLsizei instances);
+void bind_texture(GLenum target, GLuint texture);
+void delete_textures(GLsizei count, const GLuint* textures);
+
+
+/*!
+ * Replace the first bytes of the texture that was bound last. The rest of the texture becomes
+ * undefined. This is a lot faster than glTexSubImage2D for textures that change every frame.
+ */
+void update_dynamic_texture(size_t size, const void* pixels);
 GLint get_uniform_location(GLuint program, const char* name);
 void use_program(GLuint program);
 void blend_func_separate(GLenum src_rgb, GLenum dst_rgb, GLenum src_a, GLenum dst_a);
@@ -126,6 +151,8 @@ void clear_color_buffer(const float* color);
 #define glMultiDrawElements vita_gl::multi_draw_elements
 #define glDrawArrays vita_gl::draw_arrays
 #define glDrawArraysInstanced vita_gl::draw_arrays_instanced
+#define glBindTexture vita_gl::bind_texture
+#define glDeleteTextures vita_gl::delete_textures
 #define glGetUniformLocation vita_gl::get_uniform_location
 #define glUseProgram vita_gl::use_program
 #define glBlendFuncSeparate vita_gl::blend_func_separate

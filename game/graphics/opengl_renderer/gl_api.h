@@ -15,6 +15,13 @@
 #include "third-party/glad/include/glad/glad.h"
 #endif
 
+// Measure how long the rest of the block takes, for the log.
+#ifdef __vita__
+#define OG_VITA_TIME(name) const vita_gl::ScopedTime vita_timer(name)
+#else
+#define OG_VITA_TIME(name)
+#endif
+
 #ifdef OG_GLES_SHADERS
 
 // Integer attributes are converted to floats. There are no 32-bit integers, but they are only used
@@ -36,9 +43,13 @@ inline void gles_tex_image_1d(int width, const void* data) {
 
 // note: this always reads full rows from data.
 inline void gles_tex_sub_image_1d(int width, const void* data) {
+#ifdef __vita__
+  vita_gl::update_dynamic_texture(width * 4, data);
+#else
   glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, kColorTextureWidth,
                   (width + kColorTextureWidth - 1) / kColorTextureWidth, GL_RGBA, GL_UNSIGNED_BYTE,
                   data);
+#endif
 }
 
 #undef GL_TEXTURE_1D
