@@ -54,8 +54,8 @@ games are bigger and take longer.
 Jak 1 needs about 4 GB of free space, and Jak II and Jak 3 about 11 GB. You can delete the copy of the
 disc (`/data/opengoal/<game>/disc`) afterwards: it's 1.5 GB for Jak 1 and more than 4 GB for the others.
 
-Building Jak 1 has been tested on a PS4. Building Jak II has only been tested on a PC with a PS4's
-memory limits, and building Jak 3 hasn't been tested yet.
+Building Jak 1 has been tested on a PS4. Building Jak II and Jak 3 has only been tested on a PC with a
+PS4's memory limits.
 
 If it fails, the launcher says why, and `/data/opengoal/diag/build.log` has the details. You can
 always use a PC instead.
