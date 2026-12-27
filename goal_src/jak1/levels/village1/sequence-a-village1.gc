@@ -303,6 +303,10 @@
         (else
          (set! (-> *part-id-table* 2858 init-specs 1 initial-valuef) 1.0)
          (set! (-> *part-id-table* 2859 init-specs 1 initial-valuef) 0.3))))
+    ;; og:preserve-this the black backdrop behind the credits is only as wide as a 4x3 screen, so its edges were visible.
+    ;; stretch it to cover wider screens.
+    (#when PC_PORT
+      (set! (-> *part-id-table* 2860 init-specs 3 initial-valuef) (* (meters 15) (fmax 1.0 (-> *pc-settings* aspect-ratio-scale)))))
     (spawn (-> self part) *zero-vector*)
     (draw-title-credits (* 0.001 (ja-aframe-num 0))))
   0
