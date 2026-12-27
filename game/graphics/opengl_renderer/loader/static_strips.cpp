@@ -4,6 +4,7 @@
 #include <cmath>
 #include <map>
 
+#include "common/log/log.h"
 #include "common/util/Assert.h"
 
 namespace {
@@ -95,4 +96,54 @@ void connect_strips(tfrag3::ShrubTree& tree) {
   }
   result.shrink_to_fit();
   tree.indices = std::move(result);
+}
+
+void remove_alpha_tests(tfrag3::Level& level) {
+  // lowest alpha of each texture
+  std::vector<u8> texture_alpha;
+  for (const auto& tex : level.textures) {
+    u8 min_alpha = UINT8_MAX;
+    for (const u32 pixel : tex.data) {
+      min_alpha = std::min<u8>(min_alpha, pixel >> 24);
+    }
+    texture_alpha.push_back(min_alpha);
+  }
+
+  u32 num_solid_draws = 0;
+  u32 num_draws = 0;
+  auto process_tree = [&](std::vector<tfrag3::StripDraw>& draws,
+                          const tfrag3::PackedTimeOfDay& colors) {
+    u8 min_color = UINT8_MAX;
+    for (u32 color = 0; color < colors.color_count; color++) {
+      for (int palette = 0; palette < 8; palette++) {
+        min_color = std::min(min_color, colors.read(color, palette, 3));
+      }
+    }
+    // for mixing the palettes, which isn't exact
+    constexpr float kMargin = 1.5f;
+    for (auto& draw : draws) {
+      if (draw.mode.get_at_enable() && !draw.mode.get_ab_enable() && draw.tree_tex_id >= 0 &&
+          draw.mode.get_alpha_test() == DrawMode::AlphaTest::GEQUAL) {
+        // the same calculation as in the shader, and in setup_opengl_from_draw_mode
+        const float alpha =
+            (min_color / 255.f * 4.f) * (texture_alpha.at(draw.tree_tex_id) / 255.f);
+        if (alpha >= kMargin * draw.mode.get_aref() / 127.f) {
+          draw.mode.disable_at();
+        }
+      }
+      num_draws++;
+      num_solid_draws += !draw.mode.get_at_enable() && !draw.mode.get_ab_enable();
+    }
+  };
+  for (auto& geo : level.tfrag_trees) {
+    for (auto& tree : geo) {
+      process_tree(tree.draws, tree.colors);
+    }
+  }
+  for (auto& geo : level.tie_trees) {
+    for (auto& tree : geo) {
+      process_tree(tree.static_draws, tree.colors);
+    }
+  }
+  lg::info("{}: {} of {} draws are solid", level.level_name, num_solid_draws, num_draws);
 }

@@ -1,5 +1,7 @@
 #include "Tie3.h"
 
+#include <optional>
+
 #include "common/global_profiler/GlobalProfiler.h"
 #include "common/log/log.h"
 #include "common/util/Assert.h"
@@ -37,8 +39,6 @@ Tie3::~Tie3() {
 }
 
 void Tie3::init_shaders(ShaderLibrary& shaders) {
-  m_uniforms.decal = glGetUniformLocation(shaders[ShaderId::TFRAG3].id(), "decal");
-
   m_etie_uniforms.persp0 = glGetUniformLocation(shaders[ShaderId::ETIE].id(), "persp0");
   m_etie_uniforms.persp1 = glGetUniformLocation(shaders[ShaderId::ETIE].id(), "persp1");
   m_etie_uniforms.cam_no_persp = glGetUniformLocation(shaders[ShaderId::ETIE].id(), "cam_no_persp");
@@ -417,7 +417,7 @@ bool Tie3::use_far_geo() const {
  * Hide what's drawn with the other version.
  */
 void Tie3::cull_by_distance(const math::Vector4f& camera_pos, Tree& tree, bool far_geo) {
-  constexpr float kFarDistance = 4096 * 45;  // 45 meters
+  constexpr float kFarDistance = 4096 * 80;  // 80 meters
   const auto& nodes = tree.vis->vis_nodes;
   for (size_t i = 0; i < nodes.size(); i++) {
     if (tree.vis_temp[i]) {
@@ -592,12 +592,13 @@ void Tie3::draw_matching_draws_for_tree(int idx,
     return;
   }
   bool use_envmap = tfrag3::is_envmap_first_draw_category(category);
-  auto shader_id = use_envmap ? ShaderId::ETIE_BASE : ShaderId::TFRAG3;
 
   // setup OpenGL shader
-  first_tfrag_draw_setup(settings.camera, render_state, shader_id);
-
-  if (use_envmap) {
+  std::optional<TfragShaders> tfrag_shaders;
+  if (!use_envmap) {
+    tfrag_shaders.emplace(settings.camera, render_state);
+  } else {
+    first_tfrag_draw_setup(settings.camera, render_state, ShaderId::ETIE_BASE);
     // if we use envmap, use the envmap-style math for the base draw to avoid rounding issue.
     init_etie_cam_uniforms(m_etie_base_uniforms, m_common_data.settings.camera);
   }
@@ -640,10 +641,10 @@ void Tie3::draw_matching_draws_for_tree(int idx,
       last_texture = draw.tree_tex_id;
     }
 
-    auto double_draw = setup_tfrag_shader(render_state, draw.mode,
-                                          use_envmap ? ShaderId::ETIE_BASE : ShaderId::TFRAG3);
+    const auto shader_id = use_envmap ? ShaderId::ETIE_BASE : tfrag_shaders->activate(draw.mode);
+    auto double_draw = setup_tfrag_shader(render_state, draw.mode, shader_id);
 
-    glUniform1i(use_envmap ? m_etie_base_uniforms.decal : m_uniforms.decal,
+    glUniform1i(glGetUniformLocation(render_state->shaders[shader_id].id(), "decal"),
                 draw.mode.get_decal() ? 1 : 0);
 
     prof.add_draw_call();

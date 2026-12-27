@@ -224,6 +224,7 @@ ShaderLibrary::ShaderLibrary(GameVersion version) {
   at(ShaderId::MOVIE_YUV) = {"movie_yuv", version};
 
 #ifdef OG_GLES_SHADERS
+  at(ShaderId::TFRAG3_SOLID) = {"tfrag3_solid", version};
   // only jak 1 is supported.
   ASSERT(version == GameVersion::Jak1);
   return;

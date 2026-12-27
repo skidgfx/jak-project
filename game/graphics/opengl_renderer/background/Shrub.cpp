@@ -285,7 +285,7 @@ void make_multidraws_from_chunks(std::pair<int, int>* draw_ptrs_out,
                                  void** index_offsets_out,
                                  const std::vector<tfrag3::ShrubDraw>& draws,
                                  const GoalBackgroundCameraData& camera) {
-  constexpr float kMaxDistance = 4096 * 150;  // 150 meters
+  constexpr float kMaxDistance = 4096 * 250;  // 250 meters
   int md_idx = 0;
   for (size_t i = 0; i < draws.size(); i++) {
     draw_ptrs_out[i].first = md_idx;

@@ -51,6 +51,19 @@ void interp_time_of_day(const math::Vector<s32, 4> itimes[4],
                         const tfrag3::PackedTimeOfDay& packed_colors,
                         math::Vector<u8, 4>* out);
 
+/*!
+ * Set up the shaders for normal tfrag and tie draws. For each draw, activate the one for its mode.
+ */
+class TfragShaders {
+ public:
+  TfragShaders(const GoalBackgroundCameraData& camera, SharedRenderState* render_state);
+  ShaderId activate(DrawMode mode);
+
+ private:
+  SharedRenderState* m_render_state;
+  ShaderId m_active;
+};
+
 void cull_check_all_slow(const math::Vector4f* planes,
                          const std::vector<tfrag3::VisNode>& nodes,
                          const u8* level_occlusion_string,

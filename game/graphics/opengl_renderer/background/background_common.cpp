@@ -8,6 +8,13 @@
 #include "game/graphics/opengl_renderer/BucketRenderer.h"
 #include "game/graphics/pipelines/opengl.h"
 
+#ifdef __vita__
+// blending two mipmaps is slow
+constexpr GLenum MIPMAP_FILTER = GL_LINEAR_MIPMAP_NEAREST;
+#else
+constexpr GLenum MIPMAP_FILTER = GL_LINEAR_MIPMAP_LINEAR;
+#endif
+
 DoubleDraw setup_opengl_from_draw_mode(DrawMode mode, u32 tex_unit, bool mipmap) {
   glActiveTexture(tex_unit);
 
@@ -98,8 +105,7 @@ DoubleDraw setup_opengl_from_draw_mode(DrawMode mode, u32 tex_unit, bool mipmap)
   }
 
   if (mode.get_filt_enable()) {
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER,
-                    mipmap ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, mipmap ? MIPMAP_FILTER : GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
   } else {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
@@ -484,6 +490,26 @@ void interp_time_of_day(const math::Vector<s32, 4> itimes[4],
       _mm_storel_epi64((__m128i*)(&out[color_quad * 4 + 2]), result);
     }
   }
+}
+
+TfragShaders::TfragShaders(const GoalBackgroundCameraData& camera, SharedRenderState* render_state)
+    : m_render_state(render_state), m_active(ShaderId::TFRAG3) {
+#ifdef OG_GLES_SHADERS
+  first_tfrag_draw_setup(camera, render_state, ShaderId::TFRAG3_SOLID);
+#endif
+  first_tfrag_draw_setup(camera, render_state, ShaderId::TFRAG3);
+}
+
+ShaderId TfragShaders::activate([[maybe_unused]] DrawMode mode) {
+#ifdef OG_GLES_SHADERS
+  const bool solid = !mode.get_ab_enable() && !mode.get_at_enable();
+  const ShaderId shader = solid ? ShaderId::TFRAG3_SOLID : ShaderId::TFRAG3;
+  if (shader != m_active) {
+    m_render_state->shaders[shader].activate();
+    m_active = shader;
+  }
+#endif
+  return m_active;
 }
 
 bool sphere_in_view_ref(const math::Vector4f& sphere, const math::Vector4f* planes) {

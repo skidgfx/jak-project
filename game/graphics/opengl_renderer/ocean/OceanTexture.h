@@ -8,6 +8,10 @@
 class OceanTexture {
  public:
   OceanTexture(bool generate_mipmaps);
+  /*!
+   * If another renderer already made the texture for this frame, skip the data and return true.
+   */
+  bool skip_ocean_texture_jak1(DmaFollower& dma, SharedRenderState* render_state);
   void handle_ocean_texture_jak1(DmaFollower& dma,
                                  SharedRenderState* render_state,
                                  ScopedProfilerNode& prof);

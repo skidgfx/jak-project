@@ -349,6 +349,7 @@ void Loader::loader_thread() {
 #ifdef __vita__
       reader.close();
       remove_unused_data(*result);
+      remove_alpha_tests(*result);
 #endif
       double import_time = import_timer.getSeconds();
       prof().end_event();

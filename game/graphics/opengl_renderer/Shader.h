@@ -72,6 +72,7 @@ enum class ShaderId {
   CAR_TEXTURE_LAYER = 45,
   MOTION_BLUR = 46,
   MOVIE_YUV = 47,
+  TFRAG3_SOLID = 48,  // only in the vita folder
   MAX_SHADERS
 };
 

@@ -147,10 +147,6 @@ class TFragment : public BucketRenderer {
     math::Vector<s32, 4> itimes_debug[4];
   };
 
-  struct {
-    GLuint decal;
-  } m_uniforms;
-
   struct Cache {
     std::vector<u8> vis_temp;
     std::vector<std::pair<int, int>> draw_idx_temp;

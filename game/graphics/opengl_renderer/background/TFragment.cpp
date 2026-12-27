@@ -203,9 +203,7 @@ void TFragment::draw_debug_window() {
   }
 }
 
-void TFragment::init_shaders(ShaderLibrary& shaders) {
-  m_uniforms.decal = glGetUniformLocation(shaders[ShaderId::TFRAG3].id(), "decal");
-}
+void TFragment::init_shaders(ShaderLibrary& /*shaders*/) {}
 
 void TFragment::handle_initialization(DmaFollower& dma, GameVersion version) {
   // Set up test (different between different renderers)
@@ -441,7 +439,7 @@ void TFragment::render_tree(int geom,
   glTexSubImage1D(GL_TEXTURE_1D, 0, 0, tree.colors->color_count, GL_RGBA,
                   GL_UNSIGNED_INT_8_8_8_8_REV, m_color_result.data());
 
-  first_tfrag_draw_setup(settings.camera, render_state, ShaderId::TFRAG3);
+  TfragShaders shaders(settings.camera, render_state);
 
   glBindVertexArray(tree.vao);
   glBindBuffer(GL_ARRAY_BUFFER, tree.vertex_buffer);
@@ -491,8 +489,10 @@ void TFragment::render_tree(int geom,
     } else {
       glBindTexture(GL_TEXTURE_2D, m_anim_slot_array->at(-(tex_idx + 1)));
     }
-    auto double_draw = setup_tfrag_shader(render_state, draw.mode, ShaderId::TFRAG3);
-    glUniform1i(m_uniforms.decal, draw.mode.get_decal() ? 1 : 0);
+    const auto shader_id = shaders.activate(draw.mode);
+    auto double_draw = setup_tfrag_shader(render_state, draw.mode, shader_id);
+    glUniform1i(glGetUniformLocation(render_state->shaders[shader_id].id(), "decal"),
+                draw.mode.get_decal() ? 1 : 0);
     tree.tris_this_frame += draw.num_triangles;
     tree.draws_this_frame++;
 

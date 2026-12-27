@@ -19,3 +19,9 @@ void connect_strips(std::vector<u32>& indices, std::vector<tfrag3::StripDraw>& d
  * they are, and divides the draw into ShrubDraw::chunks.
  */
 void connect_strips(tfrag3::ShrubTree& tree);
+
+/*!
+ * Turn off the alpha test of draws where it can't fail, because the texture and the vertex colors
+ * are solid. The GPU can then skip what's behind them. This needs the pixels of the textures.
+ */
+void remove_alpha_tests(tfrag3::Level& level);

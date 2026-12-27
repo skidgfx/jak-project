@@ -14,6 +14,9 @@ constexpr bool CAN_RENDER_MIPMAPS = false;
 constexpr bool CAN_RENDER_MIPMAPS = true;
 #endif
 
+// the last frame where any OceanTexture was made
+static u64 g_last_jak1_frame = UINT64_MAX;
+
 OceanTexture::OceanTexture(bool generate_mipmaps)
     : m_generate_mipmaps(generate_mipmaps && CAN_RENDER_MIPMAPS),
       m_result_texture(TEX0_SIZE,
@@ -244,6 +247,19 @@ void OceanTexture::handle_ocean_texture_jak1(DmaFollower& dma,
 
   // give to gpu!
   render_state->texture_pool->move_existing_to_vram(m_tex0_gpu, OCEAN_TEX_TBP_JAK1);
+  g_last_jak1_frame = render_state->frame_idx;
+}
+
+bool OceanTexture::skip_ocean_texture_jak1(DmaFollower& dma, SharedRenderState* render_state) {
+  if (g_last_jak1_frame != render_state->frame_idx) {
+    return false;
+  }
+  // same order as in handle_ocean_texture_jak1: setup, first vertices, loop, last vertices, end
+  constexpr int NUM_TRANSFERS = 4 + 2 + 2 * NUM_FRAG_LOOPS + 3 + 1;
+  for (int i = 0; i < NUM_TRANSFERS; i++) {
+    dma.read_and_advance();
+  }
+  return true;
 }
 
 void OceanTexture::handle_ocean_texture_jak2(DmaFollower& dma,

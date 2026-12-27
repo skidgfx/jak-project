@@ -174,10 +174,6 @@ class Tie3 : public BucketRenderer {
 
   tfrag3::TieCategory m_default_category;
 
-  struct {
-    GLuint decal;
-  } m_uniforms;
-
   EtieUniforms m_etie_uniforms, m_etie_base_uniforms;
   const std::vector<GLuint>* m_anim_slot_array;
   static_assert(sizeof(WindWork) == 84 * 16);
