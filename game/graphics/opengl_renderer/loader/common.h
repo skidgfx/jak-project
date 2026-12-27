@@ -64,6 +64,7 @@ struct MercRef {
 };
 
 struct LoaderInput {
+  float time_budget = 4.5f;  // milliseconds per frame
   LevelData* lev_data;
   TexturePool* tex_pool;
   std::unordered_map<std::string, std::vector<MercRef>>* mercs;

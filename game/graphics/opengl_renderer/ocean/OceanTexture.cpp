@@ -16,6 +16,7 @@ constexpr bool CAN_RENDER_MIPMAPS = true;
 
 // the last frame where any OceanTexture was made
 static u64 g_last_jak1_frame = UINT64_MAX;
+static GpuTexture* g_last_jak1_texture = nullptr;
 
 OceanTexture::OceanTexture(bool generate_mipmaps)
     : m_generate_mipmaps(generate_mipmaps && CAN_RENDER_MIPMAPS),
@@ -252,6 +253,7 @@ void OceanTexture::handle_ocean_texture_jak1(DmaFollower& dma,
   // give to gpu!
   render_state->texture_pool->move_existing_to_vram(m_tex0_gpu, OCEAN_TEX_TBP_JAK1);
   g_last_jak1_frame = render_state->frame_idx;
+  g_last_jak1_texture = m_tex0_gpu;
 }
 
 bool OceanTexture::skip_ocean_texture_jak1(DmaFollower& dma, SharedRenderState* render_state) {
@@ -263,6 +265,8 @@ bool OceanTexture::skip_ocean_texture_jak1(DmaFollower& dma, SharedRenderState* 
   for (int i = 0; i < NUM_TRANSFERS; i++) {
     dma.read_and_advance();
   }
+  // Textures of the levels can use the same VRAM, and were uploaded in the meantime.
+  render_state->texture_pool->move_existing_to_vram(g_last_jak1_texture, OCEAN_TEX_TBP_JAK1);
   return true;
 }
 

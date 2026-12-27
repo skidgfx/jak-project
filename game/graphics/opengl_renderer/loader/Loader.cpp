@@ -103,6 +103,7 @@ const LevelData* Loader::get_tfrag3_level(const std::string& level_name) {
   std::unique_lock<std::mutex> lk(m_loader_mutex);
   const auto& existing = m_loaded_tfrag3_levels.find(level_name);
   if (existing == m_loaded_tfrag3_levels.end()) {
+    m_missing_levels.insert(level_name);
     return nullptr;
   } else {
     existing->second->frames_since_last_used = 0;
@@ -634,6 +635,9 @@ void Loader::update(TexturePool& texture_pool) {
         it->second->load_id = m_id++;
       }
 
+      // If the last frame tried to draw this level, there is a hole: use most of the frame.
+      const bool visible = m_missing_levels.count(name) != 0;
+
       // we're the only place that erases, so it's okay to unlock and hold a reference
       lk.unlock();
       bool done = true;
@@ -642,17 +646,24 @@ void Loader::update(TexturePool& texture_pool) {
       loader_input.mercs = &m_all_merc_models;
       loader_input.tex_pool = &texture_pool;
 
-      for (auto& stage : m_loader_stages) {
-        auto evt = scoped_prof(fmt::format("stage-{}", stage->name()).c_str());
-        Timer stage_timer;
-        done = stage->run(loader_timer, loader_input);
-        if (stage_timer.getMs() > 5.f) {
-          fmt::print("stage {} took {:.2f} ms\n", stage->name(), stage_timer.getMs());
-        }
-        if (!done) {
-          break;
-        }
+      if (visible) {
+        loader_input.time_budget = VISIBLE_LEVEL_LOAD_BUDGET;
       }
+
+      do {
+        for (auto& stage : m_loader_stages) {
+          auto evt = scoped_prof(fmt::format("stage-{}", stage->name()).c_str());
+          Timer stage_timer;
+          done = stage->run(loader_timer, loader_input);
+          if (stage_timer.getMs() > 5.f) {
+            fmt::print("stage {} took {:.2f} ms\n", stage->name(), stage_timer.getMs());
+          }
+          if (!done) {
+            break;
+          }
+        }
+        // some stages also limit how much they do per run
+      } while (!done && visible && loader_timer.getMs() < loader_input.time_budget);
 
       if (done) {
         auto evt = scoped_prof("finish-stages");
@@ -770,6 +781,7 @@ void Loader::update(TexturePool& texture_pool) {
       }
     }
   }
+  m_missing_levels.clear();
   m_has_garbage = !m_garbage_buffers.empty() || !m_garbage_textures.empty();
 
   if (loader_timer.getMs() > 5) {

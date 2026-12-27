@@ -151,7 +151,7 @@ void OceanNear::render_jak1(DmaFollower& dma,
   {
     auto p = prof.make_scoped_child("texture");
     // TODO: this looks the same as the previous ocean renderer to me... why do it again?
-#ifdef __vita__
+#ifdef OG_GLES_SHADERS
     // The texture of OceanMidAndFar is still there, and it has no mipmaps on the PS Vita.
     if (!m_texture_renderer.skip_ocean_texture_jak1(dma, render_state))
 #endif

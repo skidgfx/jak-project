@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <atomic>
 #include <functional>
 #include <optional>
 #include <string>
@@ -96,6 +97,9 @@ struct PadData {
 
   std::array<bool, 16> button_data = {false, false, false, false, false, false, false, false,
                                       false, false, false, false, false, false, false, false};
+  // Buttons (one bit for each) that were pressed since the game last looked. The game only looks
+  // once per frame, so without this it would miss presses that are shorter than a slow frame.
+  std::atomic<u32> pressed_since_last_read = 0;
   std::array<u8, 12> pressure_data = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
 
   // Normal Buttons

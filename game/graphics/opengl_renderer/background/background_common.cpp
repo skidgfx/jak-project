@@ -350,6 +350,54 @@ void interp_time_of_day_slow(const math::Vector<s32, 4> itimes[4],
   }
 }
 
+#ifdef __arm__
+/*!
+ * Version for 32-bit ARM, where the translated SSE version is slow. Most of the 8 palettes usually
+ * have a weight of 0, and are skipped.
+ */
+void interp_time_of_day(const math::Vector<s32, 4> itimes[4],
+                        const tfrag3::PackedTimeOfDay& packed_colors,
+                        math::Vector<u8, 4>* out) {
+  struct {
+    uint8x8_t weights;
+    u32 offset;
+  } palettes[8];
+  int palette_count = 0;
+  for (int component = 0; component < 8; component++) {
+    // each weight is the low byte of a u16
+    const u32 rg = itimes[component / 2][component % 2 * 2] & 0x00ff00ff;
+    const u32 ba = itimes[component / 2][component % 2 * 2 + 1] & 0x00ff00ff;
+    if (rg || ba) {
+      const uint8x8_t weights = vmovn_u16(vreinterpretq_u16_u32(vcombine_u32(
+          vset_lane_u32(ba, vdup_n_u32(rg), 1), vset_lane_u32(ba, vdup_n_u32(rg), 1))));
+      palettes[palette_count].weights = weights;
+      palettes[palette_count].offset = component * 16;
+      palette_count++;
+    }
+  }
+
+  // note that alpha is saturated to 128, but the rest are 255.
+  const uint8x16_t max = vreinterpretq_u8_u32(vdupq_n_u32(0x80ffffff));
+  const u8* in = packed_colors.data.data();
+  u8* dest = out->data();
+  for (u32 color_quad = 0; color_quad < packed_colors.color_count / 4; color_quad++) {
+    __builtin_prefetch(in + 256);
+    __builtin_prefetch(in + 256 + 64);
+    uint16x8_t low = vdupq_n_u16(0);
+    uint16x8_t high = vdupq_n_u16(0);
+    for (int i = 0; i < palette_count; i++) {
+      const uint8x16_t colors = vld1q_u8(in + palettes[i].offset);
+      low = vqaddq_u16(low, vmull_u8(vget_low_u8(colors), palettes[i].weights));
+      high = vqaddq_u16(high, vmull_u8(vget_high_u8(colors), palettes[i].weights));
+    }
+    // 64 is a weight of 1
+    const uint8x16_t result = vcombine_u8(vqshrn_n_u16(low, 6), vqshrn_n_u16(high, 6));
+    vst1q_u8(dest, vminq_u8(result, max));
+    in += 128;
+    dest += 16;
+  }
+}
+#else
 void interp_time_of_day(const math::Vector<s32, 4> itimes[4],
                         const tfrag3::PackedTimeOfDay& packed_colors,
                         math::Vector<u8, 4>* out) {
@@ -505,6 +553,7 @@ void interp_time_of_day(const math::Vector<s32, 4> itimes[4],
     }
   }
 }
+#endif
 
 TfragShaders::TfragShaders(const GoalBackgroundCameraData& camera, SharedRenderState* render_state)
     : m_render_state(render_state), m_active(ShaderId::TFRAG3) {

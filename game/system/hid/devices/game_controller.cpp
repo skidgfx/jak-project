@@ -216,7 +216,11 @@ void GameController::process_event(const SDL_Event& event,
 
     // Iterate the binds, and apply all of them
     for (const auto& bind : binds.buttons.at(event.gbutton.button)) {
-      // 1. pressed flag
+      // 1. pressed flag. The game reads these in the opposite order, so that it can't see one press
+      // twice.
+      if (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
+        data->pressed_since_last_read.fetch_or(1u << bind.pad_data_index);
+      }
       data->button_data.at(bind.pad_data_index) = event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN;
       // 2. potentially get the pressure value as well
       const auto pressure_index = data->button_index_to_pressure_index(

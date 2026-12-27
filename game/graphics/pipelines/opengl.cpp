@@ -792,6 +792,11 @@ void GLDisplay::render() {
   g_gfx_data->debug_gui.start_frame();
   prof().instant_event("ROOT");
 
+#ifdef __vita__
+  // Frames can be long here, so get the newest input before the game starts with the next one.
+  process_sdl_events();
+#endif
+
   // toggle even odd and wake up engine waiting on vsync.
   // TODO: we could play with moving this earlier, right after the final bucket renderer.
   //       it breaks the VIF-interrupt profiling though.

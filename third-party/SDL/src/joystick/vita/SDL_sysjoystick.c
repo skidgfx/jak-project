@@ -213,6 +213,21 @@ static bool VITA_JoystickOpen(SDL_Joystick *joystick, int device_index)
     return true;
 }
 
+// Send events for the buttons that changed
+static void VITA_SendButtons(Uint64 timestamp, SDL_Joystick *joystick, unsigned int *old_buttons, unsigned int buttons)
+{
+    unsigned int changed = *old_buttons ^ buttons;
+    int i;
+
+    *old_buttons = buttons;
+    for (i = 0; i < SDL_arraysize(ext_button_map); i++) {
+        if (changed & ext_button_map[i]) {
+            bool down = ((buttons & ext_button_map[i]) != 0);
+            SDL_SendJoystickButton(timestamp, joystick, i, down);
+        }
+    }
+}
+
 /* Function to update the state of a joystick - called as a device poll.
  * This function shouldn't update the joystick structure directly,
  * but instead should call SDL_PrivateJoystick*() to deliver events
@@ -220,10 +235,11 @@ static bool VITA_JoystickOpen(SDL_Joystick *joystick, int device_index)
  */
 static void VITA_JoystickUpdate(SDL_Joystick *joystick)
 {
-    int i;
     unsigned int buttons;
-    unsigned int changed;
     unsigned char lx, ly, rx, ry, lt, rt;
+    int num_samples, sample;
+    static SceCtrlData samples[64];
+    static Uint64 last_sample_time[] = { 0, 0, 0, 0 };
     static unsigned int old_buttons[] = { 0, 0, 0, 0 };
     static unsigned char old_lx[] = { 0, 0, 0, 0 };
     static unsigned char old_ly[] = { 0, 0, 0, 0 };
@@ -294,17 +310,23 @@ static void VITA_JoystickUpdate(SDL_Joystick *joystick)
     }
 
     // Buttons
-    changed = old_buttons[index] ^ buttons;
-    old_buttons[index] = buttons;
-
-    if (changed) {
-        for (i = 0; i < SDL_arraysize(ext_button_map); i++) {
-            if (changed & ext_button_map[i]) {
-                bool down = ((buttons & ext_button_map[i]) != 0);
-                SDL_SendJoystickButton(timestamp, joystick, i, down);
+    // The system samples them 60 times per second. Send the changes of all samples since the last
+    // update, to not lose presses that are shorter than the time between two updates.
+    num_samples = sceCtrlPeekBufferPositive2(ext_port_map[index], samples, SDL_arraysize(samples));
+    if (num_samples < 0 && index == 0) {
+        num_samples = sceCtrlPeekBufferPositive2(0, samples, SDL_arraysize(samples));
+    }
+    if (last_sample_time[index] != 0 && num_samples > 1) {
+        bool forward = samples[0].timeStamp <= samples[num_samples - 1].timeStamp;
+        for (sample = 0; sample < num_samples; sample++) {
+            const SceCtrlData *s = &samples[forward ? sample : num_samples - 1 - sample];
+            if (s->timeStamp > last_sample_time[index] && s->timeStamp < pad->timeStamp) {
+                VITA_SendButtons(timestamp, joystick, &old_buttons[index], s->buttons);
             }
         }
     }
+    last_sample_time[index] = pad->timeStamp;
+    VITA_SendButtons(timestamp, joystick, &old_buttons[index], buttons);
 }
 
 // Function to close a joystick after use

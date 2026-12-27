@@ -3,6 +3,8 @@
 #include <atomic>
 #include <condition_variable>
 #include <mutex>
+#include <set>
+#include <string>
 #include <thread>
 
 #include "common/custom_data/Tfrag3Data.h"
@@ -16,6 +18,7 @@ class Loader {
  public:
   static constexpr float TIE_LOAD_BUDGET = 1.5f;
   static constexpr float SHARED_TEXTURE_LOAD_BUDGET = 3.f;
+  static constexpr float VISIBLE_LEVEL_LOAD_BUDGET = 25.f;
   Loader(const fs::path& base_path, int max_levels);
   ~Loader();
   void update(TexturePool& tex_pool);
@@ -68,6 +71,8 @@ class Loader {
 
   std::vector<std::string> m_desired_levels;
   std::vector<std::string> m_active_levels;
+  // levels that a renderer wanted since the last update, but which aren't loaded
+  std::set<std::string> m_missing_levels;
   std::vector<std::unique_ptr<LoaderStage>> m_loader_stages;
   std::vector<GLuint> m_garbage_textures;
   std::vector<GLuint> m_garbage_buffers;

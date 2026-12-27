@@ -4,8 +4,6 @@
 
 #include "common/global_profiler/GlobalProfiler.h"
 
-constexpr float LOAD_BUDGET = 4.5f;
-
 /*!
  * Upload a texture to the GPU, and give it to the pool.
  */
@@ -57,7 +55,7 @@ class TextureLoaderStage : public LoaderStage {
         if (tex_this_run > 20) {
           break;
         }
-        if (bytes_this_run > MAX_TEX_BYTES_PER_FRAME || timer.getMs() > LOAD_BUDGET) {
+        if (bytes_this_run > MAX_TEX_BYTES_PER_FRAME || timer.getMs() > data.time_budget) {
           break;
         }
       }
@@ -154,7 +152,7 @@ class TfragLoadStage : public LoaderStage {
         return false;
       }
 
-      if (timer.getMs() > LOAD_BUDGET || (uploaded_bytes / 1024) > 2048) {
+      if (timer.getMs() > data.time_budget || (uploaded_bytes / 1024) > 2048) {
         return false;
       }
     }
@@ -245,7 +243,7 @@ class ShrubLoadStage : public LoaderStage {
         }
       }
 
-      if (timer.getMs() > LOAD_BUDGET || (uploaded_bytes / 128) > 2048) {
+      if (timer.getMs() > data.time_budget || (uploaded_bytes / 128) > 2048) {
         return false;
       }
     }
@@ -366,7 +364,7 @@ class TieLoadStage : public LoaderStage {
           }
         }
 
-        if (timer.getMs() > LOAD_BUDGET || (uploaded_bytes / 1024) > 2048) {
+        if (timer.getMs() > data.time_budget || (uploaded_bytes / 1024) > 2048) {
           return false;
         }
       }
@@ -413,7 +411,7 @@ class TieLoadStage : public LoaderStage {
       m_next_vert = 0;
       m_next_tree = 0;
 
-      if (timer.getMs() > LOAD_BUDGET) {
+      if (timer.getMs() > data.time_budget) {
         return false;
       }
     }
@@ -477,7 +475,7 @@ class TieLoadStage : public LoaderStage {
           }
         }
 
-        if (timer.getMs() > LOAD_BUDGET || (uploaded_bytes / 1024) > 2048) {
+        if (timer.getMs() > data.time_budget || (uploaded_bytes / 1024) > 2048) {
           return false;
         }
       }

@@ -1,5 +1,7 @@
 #include "libpad.h"
 
+#include <atomic>
+
 #include "common/util/Assert.h"
 
 #include "game/graphics/display.h"
@@ -91,6 +93,21 @@ int scePadRead(int port, int /*slot*/, u8* rdata) {
     cpad->button0 = 0;
     for (size_t i = 0; i < pad_data.value()->button_data.size(); i++) {
       cpad->button0 |= pad_data.value()->button_data.at(i) << i;
+    }
+
+    // Report buttons that were already released again for one frame. If a button was released and
+    // pressed again since the last frame, the game has to see that as a new press.
+    std::atomic_thread_fence(std::memory_order_seq_cst);
+    const u32 pressed = pad_data.value()->pressed_since_last_read.exchange(0);
+    cpad->button0 |= pressed;
+    cpad->button0_shadow_abs[0] &= ~pressed;
+    for (size_t i = 0; i < pad_data.value()->button_data.size(); i++) {
+      const auto pressure_index =
+          pad_data.value()->button_index_to_pressure_index(static_cast<PadData::ButtonIndex>(i));
+      if ((pressed & (1u << i)) && pressure_index != PadData::PressureIndex::INVALID_PRESSURE &&
+          cpad->abutton[pressure_index] == 0) {
+        cpad->abutton[pressure_index] = 255;
+      }
     }
   }
 
