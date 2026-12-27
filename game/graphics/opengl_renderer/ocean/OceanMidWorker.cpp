@@ -28,6 +28,13 @@ void OceanMidWorker::start(const DmaFollower& dma, u32 next_bucket, u64 chain_id
   m_cv.notify_all();
 }
 
+bool OceanMidWorker::is_busy(u64 chain_idx) {
+  std::unique_lock<std::mutex> lock(m_mutex);
+  const auto& job = m_jobs[chain_idx % m_jobs.size()];
+  return job.chain_idx == chain_idx && job.state != Job::State::IDLE &&
+         job.state != Job::State::DONE;
+}
+
 const OceanTexture::FrameData& OceanMidWorker::finish_texture(DmaFollower& dma, u64 chain_idx) {
   auto& job = m_jobs[chain_idx % m_jobs.size()];
   {

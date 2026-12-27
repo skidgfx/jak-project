@@ -43,6 +43,13 @@ class TFragment : public BucketRenderer {
             const std::vector<GLuint>* anim_slot_array);
   ~TFragment();
   void render(DmaFollower& dma, SharedRenderState* render_state, ScopedProfilerNode& prof) override;
+
+  /*!
+   * Copy the occlusion data of all levels before it's the turn of this renderer. This has to be the
+   * renderer of the bucket with this data, and dma the start of that bucket. Only for jak 1.
+   */
+  static void copy_vis_early_jak1(const DmaFollower& dma, SharedRenderState* render_state);
+
   void draw_debug_window() override;
   void init_shaders(ShaderLibrary& shaders) override;
 
@@ -85,6 +92,7 @@ class TFragment : public BucketRenderer {
   };
 
  private:
+  static void copy_vis(DmaFollower& dma, SharedRenderState* render_state);
   void handle_initialization(DmaFollower& dma, GameVersion version);
   bool m_child_mode = false;
 

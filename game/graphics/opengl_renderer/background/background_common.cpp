@@ -2,6 +2,8 @@
 
 #include "background_common.h"
 
+#include <atomic>
+
 #include "common/util/os.h"
 #include "common/util/simd_util.h"
 
@@ -317,7 +319,7 @@ bool TimeOfDayCache::update(const math::Vector<s32, 4> itimes[4]) {
     m_skipped_frames = 0;
   } else {
     // don't update all trees of a level in the same frame
-    static int next_start = 0;
+    static std::atomic<int> next_start = 0;  // the worker also uses this
     m_skipped_frames = next_start++ % (MAX_SKIPPED_FRAMES + 1);
   }
   for (int i = 0; i < 4; i++) {

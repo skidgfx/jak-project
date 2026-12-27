@@ -1,6 +1,7 @@
 #include "Sprite3.h"
 
 #include <cmath>
+#include <optional>
 
 #include "common/log/log.h"
 
@@ -246,6 +247,41 @@ void Sprite3::render_3d(DmaFollower& dma) {
   // TODO
 }
 
+/*!
+ * Read the vector and adgif data of a chunk to m_vec_data_2d and m_adgif. Returns the number of
+ * sprites, which is lower than sprite_count if copy_sprites_jak1 left some out.
+ */
+u32 Sprite3::read_2d_chunk(DmaFollower& dma, u32 sprite_count) {
+  // the vector data
+  const u32 expected_vec_size = sizeof(SpriteVecData2d) * sprite_count;
+  auto vec_data = dma.read_and_advance();
+  ASSERT(expected_vec_size <= sizeof(m_vec_data_2d));
+
+  // then the adgif data
+  const u32 expected_adgif_size = sizeof(AdGifData) * sprite_count;
+  auto adgif_data = dma.read_and_advance();
+  ASSERT(expected_adgif_size <= sizeof(m_adgif));
+
+#ifdef OG_GLES_SHADERS
+  if (m_next_copied_chunk < m_copied_chunks.size() &&
+      m_copied_chunks[m_next_copied_chunk].vec_offset == vec_data.data_offset) {
+    const auto& chunk = m_copied_chunks[m_next_copied_chunk++];
+    for (u32 i = 0; i < chunk.sprite_count; i++) {
+      const auto& sprite = m_copied_sprites[chunk.first_sprite + i];
+      m_vec_data_2d[i] = sprite.vec;
+      m_adgif[i] = sprite.adgif;
+    }
+    return chunk.sprite_count;
+  }
+#endif
+
+  unpack_to_no_stcycl(&m_vec_data_2d, vec_data, VifCode::Kind::UNPACK_V4_32, expected_vec_size,
+                      SpriteDataMem::Vector, false, true);
+  unpack_to_no_stcycl(&m_adgif, adgif_data, VifCode::Kind::UNPACK_V4_32, expected_adgif_size,
+                      SpriteDataMem::Adgif, false, true);
+  return sprite_count;
+}
+
 void Sprite3::render_2d_group0(DmaFollower& dma,
                                SharedRenderState* render_state,
                                ScopedProfilerNode& prof) {
@@ -281,19 +317,8 @@ void Sprite3::render_2d_group0(DmaFollower& dma,
     u32 sprite_count = process_sprite_chunk_header(dma);
     m_debug_stats.count_2d_grp0 += sprite_count;
 
-    // second is the vector data
-    u32 expected_vec_size = sizeof(SpriteVecData2d) * sprite_count;
-    auto vec_data = dma.read_and_advance();
-    ASSERT(expected_vec_size <= sizeof(m_vec_data_2d));
-    unpack_to_no_stcycl(&m_vec_data_2d, vec_data, VifCode::Kind::UNPACK_V4_32, expected_vec_size,
-                        SpriteDataMem::Vector, false, true);
-
-    // third is the adgif data
-    u32 expected_adgif_size = sizeof(AdGifData) * sprite_count;
-    auto adgif_data = dma.read_and_advance();
-    ASSERT(expected_adgif_size <= sizeof(m_adgif));
-    unpack_to_no_stcycl(&m_adgif, adgif_data, VifCode::Kind::UNPACK_V4_32, expected_adgif_size,
-                        SpriteDataMem::Adgif, false, true);
+    // second is the vector data, third is the adgif data
+    sprite_count = read_2d_chunk(dma, sprite_count);
 
     // fourth is the actual run!!!!!
     auto run = dma.read_and_advance();
@@ -385,19 +410,8 @@ void Sprite3::render_2d_group1(DmaFollower& dma,
     u32 sprite_count = process_sprite_chunk_header(dma);
     m_debug_stats.count_2d_grp1 += sprite_count;
 
-    // second is the vector data
-    u32 expected_vec_size = sizeof(SpriteVecData2d) * sprite_count;
-    auto vec_data = dma.read_and_advance();
-    ASSERT(expected_vec_size <= sizeof(m_vec_data_2d));
-    unpack_to_no_stcycl(&m_vec_data_2d, vec_data, VifCode::Kind::UNPACK_V4_32, expected_vec_size,
-                        SpriteDataMem::Vector, false, true);
-
-    // third is the adgif data
-    u32 expected_adgif_size = sizeof(AdGifData) * sprite_count;
-    auto adgif_data = dma.read_and_advance();
-    ASSERT(expected_adgif_size <= sizeof(m_adgif));
-    unpack_to_no_stcycl(&m_adgif, adgif_data, VifCode::Kind::UNPACK_V4_32, expected_adgif_size,
-                        SpriteDataMem::Adgif, false, true);
+    // second is the vector data, third is the adgif data
+    sprite_count = read_2d_chunk(dma, sprite_count);
 
     // fourth is the actual run!!!!!
     auto run = dma.read_and_advance();
@@ -724,6 +738,52 @@ void Sprite3::transform_sprite(const SpriteVertex3D& in, TransformedVertex* out)
   }
 }
 
+void Sprite3::copy_sprites_jak1(const DmaFollower& dma, u32 next_bucket) {
+  OG_VITA_TIME("(game copies sprites)");
+  m_copied_chunks.clear();
+  m_copied_sprites.clear();
+  DmaFollower sprites = dma;
+  sprites.read_and_advance();
+  if (sprites.current_tag().kind == DmaTag::Kind::CALL) {
+    return;
+  }
+  // each chunk refers to the vector data, and right after that to the adgif data
+  std::optional<DmaTransfer> vec_data;
+  while (sprites.current_tag_offset() != next_bucket) {
+    const bool is_ref = sprites.current_tag().kind == DmaTag::Kind::REF;
+    const auto transfer = sprites.read_and_advance();
+    if (!is_ref) {
+      vec_data.reset();
+      continue;
+    }
+    if (!vec_data) {
+      vec_data = transfer;
+      continue;
+    }
+
+    const u32 count = vec_data->size_bytes / sizeof(SpriteVecData2d);
+    if (transfer.size_bytes == count * sizeof(AdGifData)) {
+      const u32 first_sprite = m_copied_sprites.size();
+      for (u32 i = 0; i < count; i++) {
+        const u8* vec = vec_data->data + i * sizeof(SpriteVecData2d);
+        // Most of the array is unused. These have no size, and nothing is drawn for them.
+        float sx, sy;
+        memcpy(&sx, vec + offsetof(SpriteVecData2d, xyz_sx) + 12, sizeof(float));
+        memcpy(&sy, vec + offsetof(SpriteVecData2d, flag_rot_sy) + 12, sizeof(float));
+        if (sx == 0 && sy == 0) {
+          continue;
+        }
+        auto& sprite = m_copied_sprites.emplace_back();
+        memcpy(&sprite.vec, vec, sizeof(SpriteVecData2d));
+        memcpy(&sprite.adgif, transfer.data + i * sizeof(AdGifData), sizeof(AdGifData));
+      }
+      m_copied_chunks.push_back(
+          {vec_data->data_offset, first_sprite, (u32)m_copied_sprites.size() - first_sprite});
+    }
+    vec_data.reset();
+  }
+}
+
 void Sprite3::start_jak1(const DmaFollower& dma,
                          u32 next_bucket,
                          SharedRenderState* render_state,
@@ -756,6 +816,7 @@ void Sprite3::make_draws_jak1(DmaFollower& dma, u32 next_bucket, SharedRenderSta
   m_transformed_vertices.clear();
   m_index_buffer_data.clear();
   m_draws.clear();
+  m_next_copied_chunk = 0;
 
   // nothing is drawn here, but the functions need one
   ProfilerNode node("sprite-draws");

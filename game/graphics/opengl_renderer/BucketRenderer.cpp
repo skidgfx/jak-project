@@ -97,6 +97,7 @@ void PrintRenderer::render(DmaFollower& dma,
 
 void SharedRenderState::reset() {
   has_pc_data = false;
+  copied_vis = false;
   for (auto& viewport_vis : viewport_occlusion_vis) {
     for (auto& x : viewport_vis) {
       x.valid = false;

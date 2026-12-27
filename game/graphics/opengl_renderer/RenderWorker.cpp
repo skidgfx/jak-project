@@ -45,6 +45,16 @@ bool RenderWorker::finish(Job& job) {
   return true;
 }
 
+bool RenderWorker::help() {
+  std::unique_lock<std::mutex> lock(m_mutex);
+  if (m_queue.empty()) {
+    return false;
+  }
+  OG_VITA_TIME("helped the worker");
+  run_next_job(lock);
+  return true;
+}
+
 void RenderWorker::run() {
 #ifdef __vita__
   vita_gl::add_this_thread(m_thread_name);
@@ -55,13 +65,17 @@ void RenderWorker::run() {
     if (m_exit) {
       return;
     }
-    Job* job = m_queue.front();
-    m_queue.erase(m_queue.begin());
-    job->state = Job::State::RUNNING;
-    lock.unlock();
-    job->function();
-    lock.lock();
-    job->state = Job::State::DONE;
-    m_cv.notify_all();
+    run_next_job(lock);
   }
+}
+
+void RenderWorker::run_next_job(std::unique_lock<std::mutex>& lock) {
+  Job* job = m_queue.front();
+  m_queue.erase(m_queue.begin());
+  job->state = Job::State::RUNNING;
+  lock.unlock();
+  job->function();
+  lock.lock();
+  job->state = Job::State::DONE;
+  m_cv.notify_all();
 }

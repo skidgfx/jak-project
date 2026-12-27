@@ -148,6 +148,7 @@ void OceanMidAndFar::render_jak1(DmaFollower& dma,
   {
     auto p = prof.make_scoped_child("texture");
     OG_VITA_TIME("ocean texture");
+    help_worker(render_state->chain_idx);
     const auto& data = m_mid_worker->finish_texture(dma, render_state->chain_idx);
     m_texture_renderer.draw_jak1(data, render_state, p);
   }
@@ -267,12 +268,21 @@ bool is_end_tag(const DmaTag& tag, const VifCode& v0, const VifCode& v1) {
   return tag.qwc == 0 && tag.kind == DmaTag::Kind::NEXT && v0.kind == VifCode::Kind::NOP &&
          v1.kind == VifCode::Kind::NOP;
 }
+/*!
+ * Do something useful instead of waiting for the ocean.
+ */
+void OceanMidAndFar::help_worker(u64 chain_idx) {
+  while (m_render_worker && m_mid_worker->is_busy(chain_idx) && m_render_worker->help()) {
+  }
+}
+
 void OceanMidAndFar::handle_ocean_mid(DmaFollower& dma,
                                       SharedRenderState* render_state,
                                       ScopedProfilerNode& prof) {
   if (dma.current_tag_vifcode0().kind == VifCode::Kind::BASE) {
     switch (render_state->version) {
       case GameVersion::Jak1:
+        help_worker(render_state->chain_idx);
         m_mid_worker->finish(dma, render_state->chain_idx).flush_mid(render_state, prof);
         break;
       case GameVersion::Jak2:

@@ -1041,8 +1041,8 @@ void OpenGLRenderer::init_bucket_renderers_jak1() {
   // 7 : TFRAG_NEAR_LEVEL0
   // 8 : TIE_NEAR_LEVEL0
   // 9 : TIE_LEVEL0
-  init_bucket_renderer<Tie3WithEnvmapJak1>("l0-tfrag-tie", BucketCategory::TIE,
-                                           BucketId::TIE_LEVEL0, 0);
+  m_tie_jak1[0] = init_bucket_renderer<Tie3WithEnvmapJak1>("l0-tfrag-tie", BucketCategory::TIE,
+                                                           BucketId::TIE_LEVEL0, 0);
   // 10 : MERC_TFRAG_TEX_LEVEL0
   init_bucket_renderer<Merc2BucketRenderer>("l0-tfrag-merc", BucketCategory::MERC,
                                             BucketId::MERC_TFRAG_TEX_LEVEL0, m_merc2);
@@ -1063,8 +1063,8 @@ void OpenGLRenderer::init_bucket_renderers_jak1() {
   // 14 : TFRAG_NEAR_LEVEL1
   // 15 : TIE_NEAR_LEVEL1
   // 16 : TIE_LEVEL1
-  init_bucket_renderer<Tie3WithEnvmapJak1>("l1-tfrag-tie", BucketCategory::TIE,
-                                           BucketId::TIE_LEVEL1, 1);
+  m_tie_jak1[1] = init_bucket_renderer<Tie3WithEnvmapJak1>("l1-tfrag-tie", BucketCategory::TIE,
+                                                           BucketId::TIE_LEVEL1, 1);
   // 17 : MERC_TFRAG_TEX_LEVEL1
   init_bucket_renderer<Merc2BucketRenderer>("l1-tfrag-merc", BucketCategory::MERC,
                                             BucketId::MERC_TFRAG_TEX_LEVEL1, m_merc2);
@@ -1378,6 +1378,20 @@ void OpenGLRenderer::prepare(const DmaFollower& dma, u64 chain_idx) {
   if (dma.current_tag().kind == DmaTag::Kind::CALL) {
     m_ocean_jak1->prepare_jak1(dma.at_offset(bucket), bucket + 16, chain_idx);
   }
+}
+
+void OpenGLRenderer::copy_from_game(const DmaFollower& dma) {
+#ifdef OG_GLES_SHADERS
+  if (!m_sprite_jak1) {
+    return;
+  }
+  const u32 bucket = dma.current_tag_offset() + 16 * (1 + (u32)jak1::BucketId::SPRITE);
+  if (dma.current_tag().kind == DmaTag::Kind::CALL) {
+    m_sprite_jak1->copy_sprites_jak1(dma.at_offset(bucket), bucket + 16);
+  }
+#else
+  (void)dma;
+#endif
 }
 
 /*!
@@ -1745,11 +1759,19 @@ void OpenGLRenderer::dispatch_buckets_jak1(DmaFollower dma,
 #ifdef OG_GLES_SHADERS
   if (!m_worker) {
     m_worker = std::make_unique<RenderWorker>("render-worker");
+    m_ocean_jak1->set_render_worker(m_worker.get());
   }
   const auto bucket_offset = [&](jak1::BucketId id) {
     return m_render_state.buckets_base + 16 * (u32)id;
   };
   {
+    // in the order of their buckets
+    const u32 vis = bucket_offset((jak1::BucketId)m_render_state.bucket_for_vis_copy);
+    TFragment::copy_vis_early_jak1(dma.at_offset(vis), &m_render_state);
+    const u32 tie0 = bucket_offset(jak1::BucketId::TIE_LEVEL0);
+    m_tie_jak1[0]->start_jak1(dma.at_offset(tie0), tie0 + 16, &m_render_state, *m_worker);
+    const u32 tie1 = bucket_offset(jak1::BucketId::TIE_LEVEL1);
+    m_tie_jak1[1]->start_jak1(dma.at_offset(tie1), tie1 + 16, &m_render_state, *m_worker);
     const u32 shadow = bucket_offset(jak1::BucketId::SHADOW);
     m_shadow_jak1->start(dma.at_offset(shadow), shadow + 16, *m_worker);
     const u32 ocean = bucket_offset(jak1::BucketId::OCEAN_NEAR);

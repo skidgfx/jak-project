@@ -453,7 +453,7 @@ if (VITA)
         message(FATAL_ERROR "Set VITAGL_DIR to the folder with vitaGL")
     endif ()
     target_include_directories(runtime PUBLIC ${VITAGL_DIR}/source)
-    target_sources(runtime PRIVATE system/vita/frame_timer.cpp)
+    target_sources(runtime PRIVATE system/vita/frame_timer.cpp system/vita/vita_pad.cpp)
     target_sources(gk PRIVATE system/vita/vita_main.cpp system/vita/vita_gl.cpp system/vita/posix_stubs.c ${VITA_SAMPLES}/debugScreen.c)
     target_include_directories(gk PRIVATE ${VITA_SAMPLES})
     target_link_libraries(gk PRIVATE -pthread ${VITAGL_DIR}/libvitaGL.a

@@ -53,7 +53,8 @@ namespace vita_gl {
 void init(int width, int height);
 // False only when testing in an emulator, which can't run the shader compiler. Nothing is drawn.
 bool can_draw();
-void swap_buffers();
+// half_rate: show this frame for at least 1/30 s
+void swap_buffers(bool half_rate);
 
 /*!
  * Measure what the time is spent on. The averages are written to the log.
@@ -124,6 +125,7 @@ void delete_textures(GLsizei count, const GLuint* textures);
  */
 void update_dynamic_texture(size_t size, const void* pixels);
 GLint get_uniform_location(GLuint program, const char* name);
+void bind_framebuffer(GLenum target, GLuint framebuffer);
 void uniform_1i(GLint location, GLint value);
 void uniform_1f(GLint location, GLfloat value);
 void use_program(GLuint program);
@@ -155,6 +157,7 @@ void clear_color_buffer(const float* color);
 #define glBindTexture vita_gl::bind_texture
 #define glDeleteTextures vita_gl::delete_textures
 #define glGetUniformLocation vita_gl::get_uniform_location
+#define glBindFramebuffer vita_gl::bind_framebuffer
 #define glUniform1i vita_gl::uniform_1i
 #define glUniform1f vita_gl::uniform_1f
 #define glUseProgram vita_gl::use_program

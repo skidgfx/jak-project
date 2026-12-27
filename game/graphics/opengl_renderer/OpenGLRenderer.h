@@ -88,6 +88,12 @@ class OpenGLRenderer {
    */
   void prepare(const DmaFollower& dma, u64 chain_idx);
 
+  /*!
+   * Copy what the game changes outside of the DMA buffer of the frame. This is called from the
+   * game's thread with a finished chain, before the game continues and the renderer starts.
+   */
+  void copy_from_game(const DmaFollower& dma);
+
  private:
   void setup_frame(const RenderOptions& settings);
   void dispatch_buckets(DmaFollower dma, ScopedProfilerNode& prof, bool sync_after_buckets);
@@ -151,6 +157,7 @@ class OpenGLRenderer {
   class ShadowRenderer* m_shadow_jak1 = nullptr;
   class OceanNear* m_ocean_near_jak1 = nullptr;
   class Sprite3* m_sprite_jak1 = nullptr;
+  class Tie3* m_tie_jak1[2] = {};
   std::unique_ptr<RenderWorker> m_worker;
   class BlitDisplays* m_blit_displays = nullptr;
   MovieRenderer m_movie_renderer;

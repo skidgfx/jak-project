@@ -17,11 +17,6 @@ Tie3::Tie3(const std::string& name,
       m_level_id(level_id),
       m_default_category(category),
       m_anim_slot_array(anim_slot_array) {
-  // regardless of how many we use some fixed max
-  // we won't actually interp or upload to gpu the unused ones, but we need a fixed maximum so
-  // indexing works properly.
-  m_color_result.resize(TIME_OF_DAY_COLOR_COUNT);
-
   m_wind_data.paused = 0;
   math::Vector4f ones(1, 1, 1, 1);
   m_wind_data.wind_normal = ones;
@@ -282,7 +277,13 @@ void Tie3::discard_tree_cache() {
   }
 }
 
-bool Tie3::set_up_common_data_from_dma(DmaFollower& dma, SharedRenderState* render_state) {
+/*!
+ * Read the whole bucket to m_common_data, m_pc_port_data and m_wind_data. Returns false if there is
+ * nothing to draw.
+ */
+bool Tie3::read_common_data_from_dma(DmaFollower& dma,
+                                     u32 next_bucket,
+                                     SharedRenderState* render_state) {
   auto data0 = dma.read_and_advance();
   ASSERT(data0.vif1() == 0 || data0.vifcode1().kind == VifCode::Kind::NOP);
   ASSERT(data0.vif0() == 0 || data0.vifcode0().kind == VifCode::Kind::NOP ||
@@ -294,11 +295,11 @@ bool Tie3::set_up_common_data_from_dma(DmaFollower& dma, SharedRenderState* rend
     for (int i = 0; i < 4; i++) {
       dma.read_and_advance();
     }
-    ASSERT(dma.current_tag_offset() == render_state->next_bucket);
+    ASSERT(dma.current_tag_offset() == next_bucket);
     return false;
   }
 
-  if (dma.current_tag_offset() == render_state->next_bucket) {
+  if (dma.current_tag_offset() == next_bucket) {
     return false;
   }
 
@@ -356,7 +357,7 @@ bool Tie3::set_up_common_data_from_dma(DmaFollower& dma, SharedRenderState* rend
 
   m_common_data.frame_idx = render_state->frame_idx;
 
-  while (dma.current_tag_offset() != render_state->next_bucket) {
+  while (dma.current_tag_offset() != next_bucket) {
     dma.read_and_advance();
   }
 
@@ -370,11 +371,38 @@ bool Tie3::set_up_common_data_from_dma(DmaFollower& dma, SharedRenderState* rend
     m_common_data.settings.occlusion_culling = 0;
   }
 
-  update_render_state_from_pc_settings(render_state, m_pc_port_data);
+  return true;
+}
 
+bool Tie3::set_up_common_data_from_dma(DmaFollower& dma, SharedRenderState* render_state) {
+  if (!read_common_data_from_dma(dma, render_state->next_bucket, render_state)) {
+    return false;
+  }
+  update_render_state_from_pc_settings(render_state, m_pc_port_data);
   m_has_level = try_loading_level(m_pc_port_data.level_name, render_state);
   return true;
 }
+
+void Tie3::start_jak1(const DmaFollower& dma,
+                      u32 next_bucket,
+                      SharedRenderState* render_state,
+                      RenderWorker& worker) {
+  worker.finish(m_job);  // only if the last result wasn't used
+  DmaFollower tie = dma;
+  if (!m_enabled || !read_common_data_from_dma(tie, next_bucket, render_state)) {
+    return;
+  }
+  m_has_level = try_loading_level(m_pc_port_data.level_name, render_state);
+  if (!m_has_level) {
+    return;
+  }
+  m_worker = &worker;
+  worker.start(m_job, [this, use_multidraw = !render_state->no_multidraw] {
+    OG_VITA_TIME("(tie on worker)");
+    compute_all_trees(lod(), m_common_data.settings, nullptr, 0, use_multidraw);
+  });
+}
+
 /*!
  * Render method called from bucket render system.
  * Does common setup for all category, but only renderers default_category.
@@ -387,7 +415,15 @@ void Tie3::render(DmaFollower& dma, SharedRenderState* render_state, ScopedProfi
     return;
   }
 
-  if (set_up_common_data_from_dma(dma, render_state)) {
+  if (m_worker && m_worker->finish(m_job)) {
+    while (dma.current_tag_offset() != render_state->next_bucket) {
+      dma.read_and_advance();
+    }
+    update_render_state_from_pc_settings(render_state, m_pc_port_data);
+    upload_all_trees(lod(), !render_state->no_multidraw, prof);
+    draw_matching_draws_for_all_trees(lod(), m_common_data.settings, render_state, prof,
+                                      m_default_category);
+  } else if (set_up_common_data_from_dma(dma, render_state)) {
     setup_all_trees(lod(), m_common_data.settings, m_common_data.proto_vis_data,
                     m_common_data.proto_vis_data_size, !render_state->no_multidraw, prof);
 
@@ -451,44 +487,76 @@ void Tie3::setup_all_trees(int geom,
                            size_t proto_vis_data_size,
                            bool use_multidraw,
                            ScopedProfilerNode& prof) {
+  compute_all_trees(geom, settings, proto_vis_data, proto_vis_data_size, use_multidraw);
+  upload_all_trees(geom, use_multidraw, prof);
+}
+
+void Tie3::compute_all_trees(int geom,
+                             const TfragRenderSettings& settings,
+                             const u8* proto_vis_data,
+                             size_t proto_vis_data_size,
+                             bool use_multidraw) {
+  // don't render if we haven't loaded
+  if (!m_has_level) {
+    return;
+  }
   for (u32 i = 0; i < m_trees[geom].size(); i++) {
-    setup_tree(i, geom, settings, proto_vis_data, proto_vis_data_size, use_multidraw, prof);
+    compute_tree(i, geom, settings, proto_vis_data, proto_vis_data_size, use_multidraw);
 #ifdef __vita__
     if (use_far_geo()) {
-      setup_tree(i, kFarGeo, settings, proto_vis_data, proto_vis_data_size, use_multidraw, prof);
+      compute_tree(i, kFarGeo, settings, proto_vis_data, proto_vis_data_size, use_multidraw);
     }
 #endif
   }
 }
 
-void Tie3::setup_tree(int idx,
-                      int geom,
-                      const TfragRenderSettings& settings,
-                      const u8* proto_vis_data,
-                      size_t proto_vis_data_size,
-                      bool use_multidraw,
-                      ScopedProfilerNode& prof) {
-  // reset perf
-  auto& tree = m_trees.at(geom).at(idx);
-  // don't render if we haven't loaded
+void Tie3::upload_all_trees(int geom, bool use_multidraw, ScopedProfilerNode& prof) {
   if (!m_has_level) {
     return;
   }
+  for (u32 i = 0; i < m_trees[geom].size(); i++) {
+    upload_tree(m_trees[geom][i], use_multidraw, prof);
+#ifdef __vita__
+    if (use_far_geo()) {
+      upload_tree(m_trees[kFarGeo][i], use_multidraw, prof);
+    }
+#endif
+  }
+}
 
+void Tie3::upload_tree(Tree& tree, bool use_multidraw, ScopedProfilerNode& prof) {
+  if (tree.upload_colors) {
+    tree.upload_colors = false;
+    glActiveTexture(GL_TEXTURE10);
+    glBindTexture(GL_TEXTURE_1D, tree.time_of_day_texture);
+    glTexSubImage1D(GL_TEXTURE_1D, 0, 0, tree.colors->color_count, GL_RGBA,
+                    GL_UNSIGNED_INT_8_8_8_8_REV, tree.color_result.data());
+  }
+
+  if (!use_multidraw) {
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, tree.single_draw_index_buffer);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, tree.index_temp_size * sizeof(u32),
+                 tree.index_temp.data(), GL_STREAM_DRAW);
+  }
+
+  prof.add_tri(tree.num_tris);
+}
+
+void Tie3::compute_tree(int idx,
+                        int geom,
+                        const TfragRenderSettings& settings,
+                        const u8* proto_vis_data,
+                        size_t proto_vis_data_size,
+                        bool use_multidraw) {
+  auto& tree = m_trees.at(geom).at(idx);
   OG_VITA_TIME("tie setup");
 
   // update time of day
   if (tree.time_of_day_cache.update(settings.camera.itimes)) {
     OG_VITA_TIME("tie colors");
-    if (m_color_result.size() < tree.colors->color_count) {
-      m_color_result.resize(tree.colors->color_count);
-    }
-    interp_time_of_day(settings.camera.itimes, *tree.colors, m_color_result.data());
-
-    glActiveTexture(GL_TEXTURE10);
-    glBindTexture(GL_TEXTURE_1D, tree.time_of_day_texture);
-    glTexSubImage1D(GL_TEXTURE_1D, 0, 0, tree.colors->color_count, GL_RGBA,
-                    GL_UNSIGNED_INT_8_8_8_8_REV, m_color_result.data());
+    tree.color_result.resize(tree.colors->color_count);
+    interp_time_of_day(settings.camera.itimes, *tree.colors, tree.color_result.data());
+    tree.upload_colors = true;
   }
 
   // update proto vis mask
@@ -544,12 +612,9 @@ void Tie3::setup_tree(int idx,
       }
     }
 
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, tree.single_draw_index_buffer);
-    glBufferData(GL_ELEMENT_ARRAY_BUFFER, idx_buffer_size * sizeof(u32), tree.index_temp.data(),
-                 GL_STREAM_DRAW);
+    tree.index_temp_size = idx_buffer_size;
   }
-
-  prof.add_tri(num_tris);
+  tree.num_tris = num_tris;
 }
 
 namespace {

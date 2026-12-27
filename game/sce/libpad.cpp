@@ -8,6 +8,9 @@
 #include "game/graphics/gfx.h"
 #include "game/kernel/common/kernel_types.h"
 #include "game/system/hid/input_bindings.h"
+#ifdef __vita__
+#include "game/system/vita/vita_pad.h"
+#endif
 
 /*!
  * @file libpad.cpp
@@ -109,6 +112,13 @@ int scePadRead(int port, int /*slot*/, u8* rdata) {
         cpad->abutton[pressure_index] = 255;
       }
     }
+
+#ifdef __vita__
+    if (port == 0) {
+      vita_pad::dpad_to_stick(cpad->button0, &cpad->leftx, &cpad->lefty);
+      cpad->button0 |= vita_pad::read_rear_touchpad();
+    }
+#endif
   }
 
   return 32;

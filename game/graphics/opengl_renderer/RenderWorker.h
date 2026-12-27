@@ -37,7 +37,14 @@ class RenderWorker {
    */
   bool finish(Job& job);
 
+  /*!
+   * Do the next job on this thread, if the worker didn't start with it yet. This is for a thread
+   * that has to wait for something else. Returns false if there is nothing to do.
+   */
+  bool help();
+
  private:
+  void run_next_job(std::unique_lock<std::mutex>& lock);
   void run();
 
   const std::string m_thread_name;

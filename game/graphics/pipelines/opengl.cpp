@@ -5,6 +5,7 @@
 
 #include "opengl.h"
 
+#include <atomic>
 #include <condition_variable>
 #include <memory>
 #include <mutex>
@@ -27,6 +28,7 @@
 #include "game/graphics/opengl_renderer/debug_gui.h"
 #include "game/graphics/screenshot.h"
 #include "game/graphics/texture/TexturePool.h"
+#include "game/kernel/jak1/kscheme.h"
 #include "game/runtime.h"
 #include "game/sce/libscf.h"
 #include "game/system/hid/input_manager.h"
@@ -112,6 +114,12 @@ struct GraphicsData {
 };
 
 std::unique_ptr<GraphicsData> g_gfx_data;
+
+#ifdef __vita__
+// Set by the game's thread. The pause menu runs at 30 fps: between 30 and 60 fps, each frame would
+// be shown for a different time.
+static std::atomic<bool> g_in_menu = false;
+#endif
 
 static bool gl_inited = false;
 static int gl_init(GfxGlobalSettings& settings) {
@@ -767,7 +775,7 @@ void GLDisplay::render() {
   {
     auto p = scoped_prof("swap-buffers");
 #ifdef __vita__
-    vita_gl::swap_buffers();
+    vita_gl::swap_buffers(g_in_menu);
 #else
     SDL_GL_SwapWindow(m_window);
 #endif
@@ -828,6 +836,20 @@ void GLDisplay::render() {
   }
 }
 
+#ifdef __vita__
+/*!
+ * Is the pause menu open? Called from the game thread.
+ */
+static void update_in_menu() {
+  if (g_game_version != GameVersion::Jak1) {
+    return;
+  }
+  const auto mode = jak1::find_symbol_from_c("*master-mode*");
+  const auto progress = jak1::find_symbol_from_c("progress");
+  g_in_menu = mode.offset && progress.offset && mode->value == progress.offset;
+}
+#endif
+
 /*!
  * Wait for the next vsync. Returns 0 or 1 depending on if frame is even or odd.
  * Called from the game thread, on a GOAL stack.
@@ -847,6 +869,7 @@ u32 gl_vsync() {
 #ifdef __vita__
   vita_gl::add_time("(game waits for vsync)", timer.getSeconds());
   vita_frame_timer::next_frame();
+  update_in_menu();
 #endif
   return g_gfx_data->frame_idx & 1;
 }
@@ -917,6 +940,9 @@ void gl_send_chain(const void* data, u32 offset) {
 
     g_gfx_data->dma_copier.set_input_data(data, offset, run_dma_copy);
     g_gfx_data->chain_idx++;
+    if constexpr (!run_dma_copy) {
+      g_gfx_data->ogl_renderer.copy_from_game(DmaFollower(data, offset));
+    }
 
     g_gfx_data->has_data_to_render = true;
     g_gfx_data->dma_cv.notify_all();

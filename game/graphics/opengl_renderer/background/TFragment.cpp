@@ -76,6 +76,41 @@ TFragment::~TFragment() {
   glDeleteVertexArrays(1, &m_debug_vao);
 }
 
+/*!
+ * Copy the occlusion data of all levels, if it's here.
+ */
+void TFragment::copy_vis(DmaFollower& dma, SharedRenderState* render_state) {
+  if (dma.current_tag_vifcode1().kind != VifCode::Kind::PC_PORT) {
+    return;
+  }
+  DmaTransfer transfers[20];
+  for (int i = 0; i < render_state->num_vis_to_copy; i++) {
+    transfers[i] = dma.read_and_advance();
+    auto next0 = dma.read_and_advance();
+    ASSERT(next0.size_bytes == 0);
+  }
+
+  for (int i = 0; i < render_state->num_vis_to_copy; i++) {
+    if (transfers[i].size_bytes == 128 * 16) {
+      if (render_state->use_occlusion_culling && !render_state->copied_vis) {
+        render_state->occlusion_vis[i].valid = true;
+        memcpy(render_state->occlusion_vis[i].data, transfers[i].data, 128 * 16);
+      }
+    } else {
+      ASSERT(transfers[i].size_bytes == 16);
+    }
+  }
+  render_state->copied_vis = true;
+}
+
+void TFragment::copy_vis_early_jak1(const DmaFollower& dma, SharedRenderState* render_state) {
+  DmaFollower tfrag = dma;
+  tfrag.read_and_advance();
+  if (tfrag.current_tag().kind != DmaTag::Kind::CALL) {
+    copy_vis(tfrag, render_state);
+  }
+}
+
 void TFragment::render(DmaFollower& dma,
                        SharedRenderState* render_state,
                        ScopedProfilerNode& prof) {
@@ -104,25 +139,8 @@ void TFragment::render(DmaFollower& dma,
     return;
   }
 
-  if (m_my_id == render_state->bucket_for_vis_copy &&
-      dma.current_tag_vifcode1().kind == VifCode::Kind::PC_PORT) {
-    DmaTransfer transfers[20];
-    for (int i = 0; i < render_state->num_vis_to_copy; i++) {
-      transfers[i] = dma.read_and_advance();
-      auto next0 = dma.read_and_advance();
-      ASSERT(next0.size_bytes == 0);
-    }
-
-    for (int i = 0; i < render_state->num_vis_to_copy; i++) {
-      if (transfers[i].size_bytes == 128 * 16) {
-        if (render_state->use_occlusion_culling) {
-          render_state->occlusion_vis[i].valid = true;
-          memcpy(render_state->occlusion_vis[i].data, transfers[i].data, 128 * 16);
-        }
-      } else {
-        ASSERT(transfers[i].size_bytes == 16);
-      }
-    }
+  if (m_my_id == render_state->bucket_for_vis_copy) {
+    copy_vis(dma, render_state);
   }
 
   if (dma.current_tag().kind == DmaTag::Kind::CALL) {

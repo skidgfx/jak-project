@@ -30,6 +30,11 @@ class OceanMidWorker {
   void start(const DmaFollower& dma, u32 next_bucket, u64 chain_idx);
 
   /*!
+   * Is something for this chain still being made? Then the next call to finish has to wait.
+   */
+  bool is_busy(u64 chain_idx);
+
+  /*!
    * Get the vertices of the ocean texture that starts at dma, and skip its data. This works like
    * finish, and has to be called before it.
    */

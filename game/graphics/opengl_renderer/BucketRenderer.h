@@ -54,6 +54,7 @@ struct SharedRenderState {
   // limit is arbitrary so let's go ham in case we want more levels in the future
   LevelVis viewport_occlusion_vis[MAX_VIEWPORTS][32];
   LevelVis* occlusion_vis = viewport_occlusion_vis[0];
+  bool copied_vis = false;  // did TFragment already copy it in this frame?
   // switches the vis, camera and draw region to a viewport, -1 for the whole screen
   std::function<void(int)> select_viewport;
 

@@ -6,6 +6,7 @@
 
 #include "game/graphics/gfx.h"
 #include "game/graphics/opengl_renderer/BucketRenderer.h"
+#include "game/graphics/opengl_renderer/RenderWorker.h"
 #include "game/graphics/opengl_renderer/background/background_common.h"
 #include "game/graphics/pipelines/opengl.h"
 
@@ -39,20 +40,21 @@ class Tie3 : public BucketRenderer {
 
   bool set_up_common_data_from_dma(DmaFollower& dma, SharedRenderState* render_state);
 
+  /*!
+   * Find out what's visible in this frame on the worker. dma is the start of the bucket. The
+   * occlusion data in the render state has to be from this frame. Only for jak 1.
+   */
+  void start_jak1(const DmaFollower& dma,
+                  u32 next_bucket,
+                  SharedRenderState* render_state,
+                  RenderWorker& worker);
+
   void setup_all_trees(int geom,
                        const TfragRenderSettings& settings,
                        const u8* proto_vis_data,
                        size_t proto_vis_data_size,
                        bool use_multidraw,
                        ScopedProfilerNode& prof);
-
-  void setup_tree(int idx,
-                  int geom,
-                  const TfragRenderSettings& settings,
-                  const u8* proto_vis_data,
-                  size_t proto_vis_data_size,
-                  bool use_multidraw,
-                  ScopedProfilerNode& prof);
 
   void draw_matching_draws_for_all_trees(int geom,
                                          const TfragRenderSettings& settings,
@@ -91,6 +93,9 @@ class Tie3 : public BucketRenderer {
 #endif
 
  private:
+  bool read_common_data_from_dma(DmaFollower& dma,
+                                 u32 next_bucket,
+                                 SharedRenderState* render_state);
   void load_from_fr3_data(const LevelData* loader_data);
   void discard_tree_cache();
   void render_tree_wind(int idx,
@@ -136,6 +141,11 @@ class Tie3 : public BucketRenderer {
     std::vector<std::pair<int, int>> multidraw_offset_per_stripdraw;
     std::vector<GLsizei> multidraw_count_buffer;
     std::vector<void*> multidraw_index_offset_buffer;
+    u32 num_tris = 0;
+    u32 index_temp_size = 0;
+
+    std::vector<math::Vector<u8, 4>> color_result;
+    bool upload_colors = false;
     u64 draw_mode = 0;  // strip or not, GL enum
   };
 
@@ -144,6 +154,22 @@ class Tie3 : public BucketRenderer {
   bool use_far_geo() const;
   void cull_by_distance(const math::Vector4f& camera_pos, Tree& tree, bool far_geo);
 #endif
+
+  // The first one doesn't use OpenGL, so it can run on any thread. The second one uploads what the
+  // first one made.
+  void compute_all_trees(int geom,
+                         const TfragRenderSettings& settings,
+                         const u8* proto_vis_data,
+                         size_t proto_vis_data_size,
+                         bool use_multidraw);
+  void upload_all_trees(int geom, bool use_multidraw, ScopedProfilerNode& prof);
+  void compute_tree(int idx,
+                    int geom,
+                    const TfragRenderSettings& settings,
+                    const u8* proto_vis_data,
+                    size_t proto_vis_data_size,
+                    bool use_multidraw);
+  void upload_tree(Tree& tree, bool use_multidraw, ScopedProfilerNode& prof);
 
   void envmap_second_pass_draw(const Tree& tree,
                                const TfragRenderSettings& settings,
@@ -155,8 +181,6 @@ class Tie3 : public BucketRenderer {
   std::string m_level_name;
   const std::vector<GLuint>* m_textures;
   u64 m_load_id = -1;
-
-  std::vector<math::Vector<u8, 4>> m_color_result;
 
   static constexpr int TIME_OF_DAY_COLOR_COUNT = 8192;
 
@@ -177,6 +201,9 @@ class Tie3 : public BucketRenderer {
 
   EtieUniforms m_etie_uniforms, m_etie_base_uniforms;
   const std::vector<GLuint>* m_anim_slot_array;
+
+  RenderWorker* m_worker = nullptr;
+  RenderWorker::Job m_job;
   static_assert(sizeof(WindWork) == 84 * 16);
 };
 

@@ -26,6 +26,7 @@
 #include "common/util/Timer.h"
 
 #include "game/system/vita/vita_main.h"
+#include <psp2/display.h>
 #include <psp2/io/stat.h>
 #include <psp2/kernel/sysmem.h>
 #include <psp2/kernel/threadmgr.h>
@@ -53,6 +54,7 @@
 #undef glBindTexture
 #undef glDeleteTextures
 #undef glGetUniformLocation
+#undef glBindFramebuffer
 #undef glUniform1i
 #undef glUniform1f
 #undef glUseProgram
@@ -92,6 +94,13 @@ struct IndexList {
     return data.get() + size;
   }
 } g_indices;
+
+// The last values of uniform_1i and uniform_1f
+struct CachedUniform {
+  GLint location = 0;
+  u32 value = 0;
+};
+std::array<CachedUniform, 512> g_uniform_cache;
 
 // The memory of a texture that changes every frame. The GPU may still read the last ones.
 struct DynamicTexture {
@@ -341,7 +350,7 @@ void log_times(int frames) {
   g_draw_count = 0;
 }
 
-void swap_buffers() {
+void swap_buffers(bool half_rate) {
   static bool first = true;
   if (first) {
     // until now the screen showed the progress of the shaders
@@ -362,7 +371,14 @@ void swap_buffers() {
   }
 
   Timer swap_timer;
+  static int last_vcount = 0;
+  while (half_rate && (u32)(sceDisplayGetVcount() - last_vcount) < 2) {
+    sceDisplayWaitVblankStart();
+  }
+  last_vcount = sceDisplayGetVcount();
   vglSwapBuffers(GL_FALSE);
+  // don't depend on what the GPU keeps between scenes
+  g_uniform_cache.fill({});
   add_time("swap", swap_timer.getSeconds());
   add_time("(all glDrawElements)", g_draw_seconds);
   g_draw_seconds = 0;
@@ -540,19 +556,19 @@ static bool update_uniform(GLint location, u32 value) {
   if (location == -1 || location == 0) {
     return false;
   }
-  struct CachedValue {
-    GLint location = 0;
-    u32 value = 0;
-  };
-  static std::array<CachedValue, 512> cache;
   // locations are addresses
-  auto& cached = cache[((u32)location * 2654435761u) >> 23];
+  auto& cached = g_uniform_cache[((u32)location * 2654435761u) >> 23];
   if (cached.location == location && cached.value == value) {
     return false;
   }
   cached.location = location;
   cached.value = value;
   return true;
+}
+
+void bind_framebuffer(GLenum target, GLuint framebuffer) {
+  glBindFramebuffer(target, framebuffer);
+  g_uniform_cache.fill({});
 }
 
 void uniform_1i(GLint location, GLint value) {

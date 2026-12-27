@@ -23,6 +23,13 @@ class Sprite3 : public BucketRenderer {
 
 #ifdef OG_GLES_SHADERS
   /*!
+   * Copy the sprites that the DMA data refers to. They aren't in the DMA buffer of the frame, but
+   * in an array that the game changes for the next frame while this one is drawn. So this has to
+   * run on the game's thread, before it continues. dma is the start of the bucket. Only for jak 1.
+   */
+  void copy_sprites_jak1(const DmaFollower& dma, u32 next_bucket);
+
+  /*!
    * Make the vertices of this frame on the worker. dma is the start of the bucket. The camera in
    * the render state can't change after this. Only for jak 1.
    */
@@ -57,6 +64,7 @@ class Sprite3 : public BucketRenderer {
                                  SharedRenderState* render_state,
                                  ScopedProfilerNode& prof);
   void render_3d(DmaFollower& dma);
+  u32 read_2d_chunk(DmaFollower& dma, u32 sprite_count);
   void render_2d_group0(DmaFollower& dma,
                         SharedRenderState* render_state,
                         ScopedProfilerNode& prof);
@@ -221,6 +229,20 @@ class Sprite3 : public BucketRenderer {
     bool double_draw;
   };
   std::vector<SpriteDraw> m_draws;
+
+  // The sprites that are in use, and the chunks that they came from in the order of the DMA data.
+  struct CopiedSprite {
+    SpriteVecData2d vec;
+    AdGifData adgif;
+  };
+  struct CopiedChunk {
+    u32 vec_offset;
+    u32 first_sprite;
+    u32 sprite_count;
+  };
+  std::vector<CopiedSprite> m_copied_sprites;
+  std::vector<CopiedChunk> m_copied_chunks;
+  size_t m_next_copied_chunk = 0;
 
   RenderWorker* m_worker = nullptr;
   RenderWorker::Job m_job;
