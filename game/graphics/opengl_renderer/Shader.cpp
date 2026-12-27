@@ -230,7 +230,7 @@ ShaderLibrary::ShaderLibrary(GameVersion version) {
   return;
 #endif
 
-  for (auto& shader : m_shaders) {
-    ASSERT_MSG(shader.okay(), "error compiling shader");
+  for (int i = 0; i < (int)ShaderId::MAX_SHADERS; i++) {
+    ASSERT_MSG(m_shaders[i].okay() || i == (int)ShaderId::TFRAG3_SOLID, "error compiling shader");
   }
 }

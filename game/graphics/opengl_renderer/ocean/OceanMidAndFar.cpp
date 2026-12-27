@@ -18,6 +18,9 @@ void OceanMidAndFar::draw_debug_window() {
 }
 
 void OceanMidAndFar::init_textures(TexturePool& pool, GameVersion version) {
+  if (version == GameVersion::Jak1) {
+    m_mid_worker = std::make_unique<OceanMidWorker>(m_mid_renderer);
+  }
   m_texture_renderer.init_textures(pool, version);
   m_envmap_renderer.init_textures(pool, version);
 }
@@ -169,6 +172,12 @@ void OceanMidAndFar::render_jak1(DmaFollower& dma,
   m_direct.set_mipmap(false);
 }
 
+void OceanMidAndFar::prepare_jak1(const DmaFollower& dma, u32 next_bucket, u64 chain_idx) {
+  if (m_enabled) {
+    m_mid_worker->start(dma, next_bucket, chain_idx);
+  }
+}
+
 void OceanMidAndFar::render_jak2(DmaFollower& dma,
                                  SharedRenderState* render_state,
                                  ScopedProfilerNode& prof) {
@@ -263,7 +272,7 @@ void OceanMidAndFar::handle_ocean_mid(DmaFollower& dma,
   if (dma.current_tag_vifcode0().kind == VifCode::Kind::BASE) {
     switch (render_state->version) {
       case GameVersion::Jak1:
-        m_mid_renderer.run(dma, render_state, prof);
+        m_mid_worker->finish(dma, render_state->chain_idx).flush_mid(render_state, prof);
         break;
       case GameVersion::Jak2:
       case GameVersion::Jak3:

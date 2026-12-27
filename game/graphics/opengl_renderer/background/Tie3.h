@@ -115,6 +115,7 @@ class Tie3 : public BucketRenderer {
     GLuint index_buffer;
     GLuint single_draw_index_buffer;
     GLuint time_of_day_texture;
+    TimeOfDayCache time_of_day_cache;
     GLuint vao;
     std::array<u32, tfrag3::kNumTieCategories + 1> category_draw_indices;
     const std::vector<tfrag3::StripDraw>* draws = nullptr;

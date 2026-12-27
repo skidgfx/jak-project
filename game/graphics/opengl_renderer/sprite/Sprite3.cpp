@@ -322,6 +322,7 @@ void Sprite3::render_2d_group0(DmaFollower& dma,
 bool Sprite3::render_direct(DmaFollower& dma,
                             SharedRenderState* render_state,
                             ScopedProfilerNode& prof) {
+  OG_VITA_TIME("sprite direct");
   m_direct.reset_state();
   while (dma.current_tag().qwc != 7 && dma.current_tag_offset() != render_state->next_bucket) {
     auto direct_data = dma.read_and_advance();
@@ -614,8 +615,9 @@ void Sprite3::draw_debug_window() {
 /*!
  * Do what the vertex shader does in the version for PC. The shader for the PS Vita can't do this,
  * because its GPU has problems with arrays of uniforms which are read with an index from a vertex.
- * This changes the vertices: xyz_sx becomes the position in GS coordinates, quat_sy the texture
- * coordinates, and rgba the final color.
+ * The first of the 4 vertices of a sprite has its data. This makes all of them: xyz_sx becomes the
+ * position in GS coordinates, quat_sy the texture coordinates, and rgba the final color. The rest
+ * isn't used.
  */
 void Sprite3::transform_vertices() {
   using math::Vector4f;
@@ -631,20 +633,18 @@ void Sprite3::transform_vertices() {
 
   for (u32 sprite = 0; sprite < m_sprite_idx; sprite++) {
     auto* verts = &m_vertices_3d[sprite * 4];
-    // the 4 vertices only have different corners
     const auto in = verts[0];
     const int mode = in.info[3];
 
-    auto base = transform(mode == ModeHUD ? m_hud_matrix_data.matrix : m_3d_matrix_data.camera,
-                          in.xyz_sx);
+    auto base =
+        transform(mode == ModeHUD ? m_hud_matrix_data.matrix : m_3d_matrix_data.camera, in.xyz_sx);
     const float q = frame.pfog0 / base.w();
     float scale_x = in.xyz_sx.w() * q;
     float scale_y = in.quat_sy.w() * q;
 
     // fade out small sprites
     const float fade = std::min(scale_y * scale_x * frame.inv_area, 1.f);
-    const Vector4f color(in.rgba.x() * 2, in.rgba.y() * 2, in.rgba.z() * 2,
-                         in.rgba.w() * fade * 4);
+    const Vector4f color(in.rgba.x() * 2, in.rgba.y() * 2, in.rgba.z() * 2, in.rgba.w() * fade * 4);
 
     Vector4f axis_x, axis_y;
     math::Vector3f rot[3];
@@ -683,15 +683,16 @@ void Sprite3::transform_vertices() {
 
     for (int i = 0; i < 4; i++) {
       auto& vert = verts[i];
-      const int corner_id = vert.info[2];
+      constexpr int CORNER_IDS[] = {0, 1, 3, 2};
+      const int corner_id = CORNER_IDS[i];
       if (mode == Mode3D) {
         const auto& corner = frame.xyz_array[corner_id];
         const float along_x = corner.x() * in.xyz_sx.w();
         const float along_z = corner.z() * in.quat_sy.w();
         Vector4f pos;
         for (int j = 0; j < 3; j++) {
-          pos[j] = in.xyz_sx[j] + rot[0][j] * along_x + rot[1][j] * corner.y() +
-                   rot[2][j] * along_z;
+          pos[j] =
+              in.xyz_sx[j] + rot[0][j] * along_x + rot[1][j] * corner.y() + rot[2][j] * along_z;
         }
         auto out = transform(m_3d_matrix_data.camera, pos) * -1.f;
         const float corner_q = frame.pfog0 / out.w();
@@ -929,6 +930,7 @@ void Sprite3::do_block_common(SpriteMode mode,
                               u32 count,
                               SharedRenderState* render_state,
                               ScopedProfilerNode& prof) {
+  OG_VITA_TIME("sprite blocks");
   m_current_mode = m_default_mode;
   for (u32 sprite_idx = 0; sprite_idx < count; sprite_idx++) {
     if (m_sprite_idx == SPRITE_RENDERER_MAX_SPRITES) {
@@ -1022,6 +1024,7 @@ void Sprite3::do_block_common(SpriteMode mode,
     vert1.info[2] = 0;
     vert1.info[3] = mode;
 
+#ifndef OG_GLES_SHADERS  // transform_vertices only needs the first one
     m_vertices_3d.at(start_vtx_id + 1) = vert1;
     m_vertices_3d.at(start_vtx_id + 2) = vert1;
     m_vertices_3d.at(start_vtx_id + 3) = vert1;
@@ -1029,6 +1032,7 @@ void Sprite3::do_block_common(SpriteMode mode,
     m_vertices_3d.at(start_vtx_id + 1).info[2] = 1;
     m_vertices_3d.at(start_vtx_id + 2).info[2] = 3;
     m_vertices_3d.at(start_vtx_id + 3).info[2] = 2;
+#endif
 
     // note that PC swaps the last two vertices
     if (render_state->version == GameVersion::Jak3) {

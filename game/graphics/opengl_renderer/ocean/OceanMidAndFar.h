@@ -4,6 +4,7 @@
 #include "game/graphics/opengl_renderer/DirectRenderer.h"
 #include "game/graphics/opengl_renderer/ocean/OceanEnvmap.h"
 #include "game/graphics/opengl_renderer/ocean/OceanMid.h"
+#include "game/graphics/opengl_renderer/ocean/OceanMidWorker.h"
 #include "game/graphics/opengl_renderer/ocean/OceanTexture.h"
 #include "game/graphics/opengl_renderer/opengl_utils.h"
 
@@ -24,6 +25,10 @@ class OceanMidAndFar : public BucketRenderer {
   void render_jakx_viewport(DmaFollower& dma,
                             SharedRenderState* render_state,
                             ScopedProfilerNode& prof);
+  /*!
+   * Start with a frame that will be rendered later. See OceanMidWorker::start.
+   */
+  void prepare_jak1(const DmaFollower& dma, u32 next_bucket, u64 chain_idx);
   void draw_debug_window() override;
   void init_textures(TexturePool& pool, GameVersion version) override;
 
@@ -39,4 +44,5 @@ class OceanMidAndFar : public BucketRenderer {
   OceanEnvmap m_envmap_renderer;
   OceanTexture m_texture_renderer;
   OceanMid m_mid_renderer;
+  std::unique_ptr<OceanMidWorker> m_mid_worker;  // only jak 1
 };

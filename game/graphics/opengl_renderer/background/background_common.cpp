@@ -291,6 +291,20 @@ void first_tfrag_draw_setup(const GoalBackgroundCameraData& settings,
               render_state->fog_intensity / 255);
 }
 
+bool TimeOfDayCache::update(const math::Vector<s32, 4> itimes[4]) {
+  bool changed = !m_valid;
+  for (int i = 0; i < 4; i++) {
+    for (int j = 0; j < 4; j++) {
+      // interp_time_of_day only uses these bits
+      const s32 value = itimes[i][j] & 0x00ff00ff;
+      changed |= m_itimes[i][j] != value;
+      m_itimes[i][j] = value;
+    }
+  }
+  m_valid = true;
+  return changed;
+}
+
 void interp_time_of_day_slow(const math::Vector<s32, 4> itimes[4],
                              const tfrag3::PackedTimeOfDay& in,
                              math::Vector<u8, 4>* out) {

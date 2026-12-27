@@ -7,8 +7,8 @@
 constexpr int OCEAN_TEX_TBP_JAK1 = 8160;  // todo
 constexpr int OCEAN_TEX_TBP_JAK2 = 672;
 
-#ifdef __vita__
-// vitaGL can't render to mipmaps
+#ifdef OG_GLES_SHADERS
+// vitaGL can't render to mipmaps, so the shader blends with a small version of the texture instead.
 constexpr bool CAN_RENDER_MIPMAPS = false;
 #else
 constexpr bool CAN_RENDER_MIPMAPS = true;
@@ -19,11 +19,13 @@ static u64 g_last_jak1_frame = UINT64_MAX;
 
 OceanTexture::OceanTexture(bool generate_mipmaps)
     : m_generate_mipmaps(generate_mipmaps && CAN_RENDER_MIPMAPS),
+      m_generate_small_texture(generate_mipmaps && !CAN_RENDER_MIPMAPS),
       m_result_texture(TEX0_SIZE,
                        TEX0_SIZE,
                        GL_UNSIGNED_INT_8_8_8_8_REV,
                        m_generate_mipmaps ? NUM_MIPS : 1),
-      m_temp_texture(TEX0_SIZE, TEX0_SIZE, GL_UNSIGNED_INT_8_8_8_8_REV) {
+      m_temp_texture(TEX0_SIZE, TEX0_SIZE, GL_UNSIGNED_INT_8_8_8_8_REV),
+      m_small_texture(SMALL_SIZE, SMALL_SIZE, GL_UNSIGNED_INT_8_8_8_8_REV) {
   m_dbuf_x = m_dbuf_a;
   m_dbuf_y = m_dbuf_b;
 
@@ -243,6 +245,8 @@ void OceanTexture::handle_ocean_texture_jak1(DmaFollower& dma,
     // if we did mipmaps, the above code rendered to temp, and now we need to generate mipmaps
     // in the real output
     make_texture_with_mipmaps(render_state, prof);
+  } else if (m_generate_small_texture) {
+    make_small_texture(render_state, prof);
   }
 
   // give to gpu!
@@ -429,6 +433,31 @@ void OceanTexture::handle_ocean_texture_jak2(DmaFollower& dma,
  * There's a trick here - we reduce the intensity of alpha on the lower lods. This lets texture
  * filtering slowly fade the alpha value out to 0 with distance.
  */
+/*!
+ * Make a small version of the texture, to replace the mipmaps.
+ */
+void OceanTexture::make_small_texture(SharedRenderState* render_state, ScopedProfilerNode& prof) {
+  FramebufferTexturePairContext ctxt(m_small_texture);
+  const auto& shader = render_state->shaders[ShaderId::OCEAN_TEXTURE_MIPMAP];
+  shader.activate();
+  glBindVertexArray(m_mipmap.vao);
+  glActiveTexture(GL_TEXTURE0);
+  glBindTexture(GL_TEXTURE_2D, m_result_texture.texture());
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+  glDisable(GL_DEPTH_TEST);
+  glDisable(GL_BLEND);
+  glUniform1i(glGetUniformLocation(shader.id(), "tex_T0"), 0);
+  glUniform1f(glGetUniformLocation(shader.id(), "alpha_intensity"), 1.f);
+  glUniform1f(glGetUniformLocation(shader.id(), "scale"), 1.f);
+  glBindBuffer(GL_ARRAY_BUFFER, m_mipmap.vtx_buffer);
+  glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+  prof.add_draw_call();
+  prof.add_tri(2);
+  glBindVertexArray(0);
+  render_state->small_ocean_texture = m_small_texture.texture();
+}
+
 void OceanTexture::make_texture_with_mipmaps(SharedRenderState* render_state,
                                              ScopedProfilerNode& prof) {
   glBindVertexArray(m_mipmap.vao);

@@ -47,6 +47,24 @@ void first_tfrag_draw_setup(const GoalBackgroundCameraData& settings,
                             SharedRenderState* render_state,
                             ShaderId shader);
 
+/*!
+ * Remembers what the time of day colors in a texture were made from. The time of day changes
+ * slowly, so the texture usually doesn't need an update.
+ */
+class TimeOfDayCache {
+ public:
+  void invalidate() { m_valid = false; }
+
+  /*!
+   * Returns if the colors have to be updated, and assumes that they will be.
+   */
+  bool update(const math::Vector<s32, 4> itimes[4]);
+
+ private:
+  bool m_valid = false;
+  math::Vector<s32, 4> m_itimes[4];
+};
+
 void interp_time_of_day(const math::Vector<s32, 4> itimes[4],
                         const tfrag3::PackedTimeOfDay& packed_colors,
                         math::Vector<u8, 4>* out);

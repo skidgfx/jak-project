@@ -500,6 +500,19 @@ void CommonOceanRenderer::flush_mid(SharedRenderState* render_state, ScopedProfi
         if (!tex) {
           tex = render_state->texture_pool->get_placeholder_texture();
         }
+#ifdef OG_GLES_SHADERS
+        if (render_state->small_ocean_texture) {
+          glActiveTexture(GL_TEXTURE1);
+          glBindTexture(GL_TEXTURE_2D, render_state->small_ocean_texture);
+          glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+          glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+          glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+          glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+          glUniform1i(
+              glGetUniformLocation(render_state->shaders[ShaderId::OCEAN_COMMON].id(), "tex_small"),
+              1);
+        }
+#endif
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, *tex);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
@@ -508,7 +521,11 @@ void CommonOceanRenderer::flush_mid(SharedRenderState* render_state, ScopedProfi
             glGetUniformLocation(render_state->shaders[ShaderId::OCEAN_COMMON].id(), "tex_T0"), 0);
         glUniform1i(
             glGetUniformLocation(render_state->shaders[ShaderId::OCEAN_COMMON].id(), "bucket"), 3);
+#ifdef OG_GLES_SHADERS
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);  // no mipmaps
+#else
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+#endif
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
       }
 

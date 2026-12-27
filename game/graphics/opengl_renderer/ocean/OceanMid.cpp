@@ -14,8 +14,17 @@ OceanMid::OceanMid() {
   vu.vf25 = Vf(1, 1, 1, 1);
 }
 
-void OceanMid::run(DmaFollower& dma, SharedRenderState* render_state, ScopedProfilerNode& prof) {
-  m_common_ocean_renderer.init_for_mid();
+bool OceanMid::is_start(const DmaFollower& dma) {
+  // the ocean texture starts with the same codes, but has another offset
+  const auto base = dma.current_tag_vifcode0();
+  const auto offset = dma.current_tag_vifcode1();
+  return base.kind == VifCode::Kind::BASE && base.immediate == VU1_INPUT_BUFFER_BASE &&
+         offset.kind == VifCode::Kind::OFFSET && offset.immediate == VU1_INPUT_BUFFER_OFFSET;
+}
+
+void OceanMid::compute(DmaFollower& dma, CommonOceanRenderer& out) {
+  m_out = &out;
+  out.init_for_mid();
   // first is setting base and offset
   {
     auto base_offset_tag = dma.read_and_advance();
@@ -130,12 +139,12 @@ void OceanMid::run(DmaFollower& dma, SharedRenderState* render_state, ScopedProf
       ASSERT_MSG(false, fmt::format("{} {}", data.vifcode0().print(), data.vifcode1().print()));
     }
   }
-  m_common_ocean_renderer.flush_mid(render_state, prof);
 }
 
 void OceanMid::run_jak2(DmaFollower& dma,
                         SharedRenderState* render_state,
                         ScopedProfilerNode& prof) {
+  m_out = &m_common_ocean_renderer;
   m_common_ocean_renderer.init_for_mid();
   // first is setting base and offset
   {
@@ -264,5 +273,5 @@ void OceanMid::run_call0() {
 }
 
 void OceanMid::xgkick(u16 addr) {
-  m_common_ocean_renderer.kick_from_mid((const u8*)&m_vu_data[addr]);
+  m_out->kick_from_mid((const u8*)&m_vu_data[addr]);
 }

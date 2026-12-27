@@ -8,6 +8,7 @@
 #include <condition_variable>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <sstream>
 
 #include "common/common_types.h"
@@ -30,6 +31,9 @@
 #include "game/sce/libscf.h"
 #include "game/system/hid/input_manager.h"
 #include "game/system/hid/sdl_util.h"
+#ifdef __vita__
+#include "game/system/vita/frame_timer.h"
+#endif
 
 #include "fmt/format.h"
 #include "third-party/SDL/include/SDL3/SDL.h"
@@ -69,6 +73,10 @@ struct GraphicsData {
   u64 frame_idx = 0;
   u64 frame_idx_of_input_data = 0;
   bool has_data_to_render = false;
+  u64 chain_idx = 0;  // number of chains from the game
+  // The game switches between two places in memory. Only used by the game's thread.
+  std::optional<u32> last_chain_offset, next_chain_offset;
+  const void* chain_memory = nullptr;
   std::shared_ptr<const VideoFrame> movie_frame;
   u32 movie_caption_chain = 0;
   bool discard_next_chain = false;
@@ -587,6 +595,7 @@ void render_game_frame(int game_width,
 
     options.draw_small_profiler_window =
         g_gfx_data->debug_gui.master_enable && g_gfx_data->debug_gui.small_profiler;
+    options.chain_idx = g_gfx_data->chain_idx;
     options.pmode_alp_register = movie_frame ? 1.f : g_gfx_data->pmode_alp;
 
     GLint msaa_max;
@@ -832,6 +841,7 @@ u32 gl_vsync() {
   });
 #ifdef __vita__
   vita_gl::add_time("(game waits for vsync)", timer.getSeconds());
+  vita_frame_timer::next_frame();
 #endif
   return g_gfx_data->frame_idx & 1;
 }
@@ -840,6 +850,15 @@ u32 gl_sync_path() {
   if (!g_gfx_data) {
     return 0;
   }
+#ifdef OG_GLES_SHADERS
+  // The game calls this when it has drawn everything, and has to wait for the previous frame. The
+  // time can be used to start with the next frame.
+  if (g_gfx_data->next_chain_offset) {
+    g_gfx_data->ogl_renderer.prepare(
+        DmaFollower(g_gfx_data->chain_memory, *g_gfx_data->next_chain_offset),
+        g_gfx_data->chain_idx + 1);
+  }
+#endif
   std::unique_lock<std::mutex> lock(g_gfx_data->sync_mutex);
   g_gfx_data->last_engine_time = g_gfx_data->engine_timer.getSeconds();
   if (!g_gfx_data->has_data_to_render) {
@@ -861,6 +880,11 @@ u32 gl_sync_path() {
  */
 void gl_send_chain(const void* data, u32 offset) {
   if (g_gfx_data) {
+    if (g_gfx_data->last_chain_offset != offset) {
+      g_gfx_data->next_chain_offset = g_gfx_data->last_chain_offset;
+      g_gfx_data->last_chain_offset = offset;
+      g_gfx_data->chain_memory = data;
+    }
     std::unique_lock<std::mutex> lock(g_gfx_data->dma_mutex);
     if (g_gfx_data->has_data_to_render) {
       lg::error(
@@ -887,6 +911,7 @@ void gl_send_chain(const void* data, u32 offset) {
     // may be easy.
 
     g_gfx_data->dma_copier.set_input_data(data, offset, run_dma_copy);
+    g_gfx_data->chain_idx++;
 
     g_gfx_data->has_data_to_render = true;
     g_gfx_data->dma_cv.notify_all();

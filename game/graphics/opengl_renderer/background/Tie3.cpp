@@ -194,6 +194,7 @@ void Tie3::load_from_fr3_data(const LevelData* loader_data) {
       // set up time of day texture.
       glActiveTexture(GL_TEXTURE10);
       glGenTextures(1, &lod_tree[l_tree].time_of_day_texture);
+      lod_tree[l_tree].time_of_day_cache.invalidate();
       glBindTexture(GL_TEXTURE_1D, lod_tree[l_tree].time_of_day_texture);
       glTexImage1D(GL_TEXTURE_1D, 0, GL_RGBA, TIME_OF_DAY_COLOR_COUNT, 0, GL_RGBA,
                    GL_UNSIGNED_INT_8_8_8_8, nullptr);
@@ -477,12 +478,11 @@ void Tie3::setup_tree(int idx,
   OG_VITA_TIME("tie setup");
 
   // update time of day
-  if (m_color_result.size() < tree.colors->color_count) {
-    m_color_result.resize(tree.colors->color_count);
-  }
-
-  {
+  if (tree.time_of_day_cache.update(settings.camera.itimes)) {
     OG_VITA_TIME("tie colors");
+    if (m_color_result.size() < tree.colors->color_count) {
+      m_color_result.resize(tree.colors->color_count);
+    }
     interp_time_of_day(settings.camera.itimes, *tree.colors, m_color_result.data());
 
     glActiveTexture(GL_TEXTURE10);

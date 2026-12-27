@@ -27,6 +27,9 @@
 #include "game/sce/libpad.h"
 #include "game/sce/libscf.h"
 #include "game/sce/sif_ee.h"
+#ifdef __vita__
+#include "game/system/vita/frame_timer.h"
+#endif
 
 /*!
  * Where does OVERLORD load its data from?
@@ -533,6 +536,9 @@ u64 pc_filter_debug_string(u32 str_ptr, u32 dist_ptr) {
 CommonPCPortFunctionWrappers g_pc_port_funcs;
 
 u64 read_ee_timer() {
+#ifdef __vita__
+  return vita_frame_timer::read();
+#endif
   u64 ns = ee_clock_timer.getNs();
   return (ns * 3) / 10;
 }

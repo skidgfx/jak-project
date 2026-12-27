@@ -91,8 +91,12 @@ struct SharedRenderState {
   int num_vis_to_copy = 0;
   GameVersion version;
   u64 frame_idx = 0;
+  u64 chain_idx = 0;  // number of the DMA chain from the game
 
   bool stencil_dirty = false;
+
+  // the ocean for places that are far away, if the ocean texture has no mipmaps
+  GLuint small_ocean_texture = 0;
 };
 
 /*!

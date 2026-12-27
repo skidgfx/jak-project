@@ -159,6 +159,7 @@ void Shrub::update_load(const LevelData* loader_data) {
 
     glActiveTexture(GL_TEXTURE10);
     glGenTextures(1, &m_trees[l_tree].time_of_day_texture);
+    m_trees[l_tree].time_of_day_cache.invalidate();
     glBindTexture(GL_TEXTURE_1D, m_trees[l_tree].time_of_day_texture);
     glTexImage1D(GL_TEXTURE_1D, 0, GL_RGBA, TIME_OF_DAY_COLOR_COUNT, 0, GL_RGBA,
                  GL_UNSIGNED_INT_8_8_8_8, nullptr);
@@ -317,19 +318,21 @@ void Shrub::render_tree(int idx,
     return;
   }
 
-  if (m_color_result.size() < tree.colors->color_count) {
-    m_color_result.resize(tree.colors->color_count);
-  }
-
-  Timer interp_timer;
-  interp_time_of_day(settings.camera.itimes, *tree.colors, m_color_result.data());
-  tree.perf.tod_time.add(interp_timer.getSeconds());
-
   Timer setup_timer;
   glActiveTexture(GL_TEXTURE10);
   glBindTexture(GL_TEXTURE_1D, tree.time_of_day_texture);
-  glTexSubImage1D(GL_TEXTURE_1D, 0, 0, tree.colors->color_count, GL_RGBA,
-                  GL_UNSIGNED_INT_8_8_8_8_REV, m_color_result.data());
+  if (tree.time_of_day_cache.update(settings.camera.itimes)) {
+    if (m_color_result.size() < tree.colors->color_count) {
+      m_color_result.resize(tree.colors->color_count);
+    }
+
+    Timer interp_timer;
+    interp_time_of_day(settings.camera.itimes, *tree.colors, m_color_result.data());
+    tree.perf.tod_time.add(interp_timer.getSeconds());
+
+    glTexSubImage1D(GL_TEXTURE_1D, 0, 0, tree.colors->color_count, GL_RGBA,
+                    GL_UNSIGNED_INT_8_8_8_8_REV, m_color_result.data());
+  }
 
   first_tfrag_draw_setup(settings.camera, render_state, ShaderId::SHRUB);
 

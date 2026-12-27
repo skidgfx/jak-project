@@ -8,7 +8,14 @@
 class OceanMid {
  public:
   OceanMid();
-  void run(DmaFollower& dma, SharedRenderState* render_state, ScopedProfilerNode& prof);
+  /*!
+   * Is this the start of the data for this renderer?
+   */
+  static bool is_start(const DmaFollower& dma);
+  /*!
+   * Compute the vertices, without drawing them. Doesn't use OpenGL. Only for jak 1.
+   */
+  void compute(DmaFollower& dma, CommonOceanRenderer& out);
   void run_jak2(DmaFollower& dma, SharedRenderState* render_state, ScopedProfilerNode& prof);
 
  private:
@@ -34,6 +41,7 @@ class OceanMid {
   void run_L45_vu2c();
 
   CommonOceanRenderer m_common_ocean_renderer;
+  CommonOceanRenderer* m_out = &m_common_ocean_renderer;
   bool m_buffer_toggle = false;
   static constexpr int VU1_INPUT_BUFFER_BASE = 0;
   static constexpr int VU1_INPUT_BUFFER_OFFSET = 0x76;

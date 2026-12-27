@@ -347,6 +347,7 @@ void TFragment::update_load(const std::vector<tfrag3::TFragmentTreeKind>& tree_k
 #endif
 
         glGenTextures(1, &tree_cache.time_of_day_texture);
+        tree_cache.time_of_day_cache.invalidate();
         glBindTexture(GL_TEXTURE_1D, tree_cache.time_of_day_texture);
         glTexImage1D(GL_TEXTURE_1D, 0, GL_RGBA, TIME_OF_DAY_COLOR_COUNT, 0, GL_RGBA,
                      GL_UNSIGNED_INT_8_8_8_8, nullptr);
@@ -430,14 +431,16 @@ void TFragment::render_tree(int geom,
 
   ASSERT(tree.kind != tfrag3::TFragmentTreeKind::INVALID);
 
-  if (m_color_result.size() < tree.colors->color_count) {
-    m_color_result.resize(tree.colors->color_count);
-  }
-  interp_time_of_day(settings.camera.itimes, *tree.colors, m_color_result.data());
   glActiveTexture(GL_TEXTURE10);
   glBindTexture(GL_TEXTURE_1D, tree.time_of_day_texture);
-  glTexSubImage1D(GL_TEXTURE_1D, 0, 0, tree.colors->color_count, GL_RGBA,
-                  GL_UNSIGNED_INT_8_8_8_8_REV, m_color_result.data());
+  if (tree.time_of_day_cache.update(settings.camera.itimes)) {
+    if (m_color_result.size() < tree.colors->color_count) {
+      m_color_result.resize(tree.colors->color_count);
+    }
+    interp_time_of_day(settings.camera.itimes, *tree.colors, m_color_result.data());
+    glTexSubImage1D(GL_TEXTURE_1D, 0, 0, tree.colors->color_count, GL_RGBA,
+                    GL_UNSIGNED_INT_8_8_8_8_REV, m_color_result.data());
+  }
 
   TfragShaders shaders(settings.camera, render_state);
 

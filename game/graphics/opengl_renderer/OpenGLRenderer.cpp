@@ -1026,8 +1026,8 @@ void OpenGLRenderer::init_bucket_renderers_jak1() {
   // 3 : SKY_DRAW
   init_bucket_renderer<SkyRenderer>("sky", BucketCategory::OTHER, BucketId::SKY_DRAW);
   // 4 : OCEAN_MID_AND_FAR
-  init_bucket_renderer<OceanMidAndFar>("ocean-mid-far", BucketCategory::OCEAN,
-                                       BucketId::OCEAN_MID_AND_FAR);
+  m_ocean_jak1 = init_bucket_renderer<OceanMidAndFar>("ocean-mid-far", BucketCategory::OCEAN,
+                                                      BucketId::OCEAN_MID_AND_FAR);
 
   //-----------------------
   // LEVEL 0 tfrag texture
@@ -1366,6 +1366,17 @@ void OpenGLRenderer::draw_movie_captions(u32 chain, ScopedProfilerNode& prof) {
   glColorMaski(0, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
 }
 
+void OpenGLRenderer::prepare(const DmaFollower& dma, u64 chain_idx) {
+  if (!m_ocean_jak1) {
+    return;
+  }
+  // see dispatch_buckets_jak1: a call to the default registers, then an array of buckets
+  const u32 bucket = dma.current_tag_offset() + 16 * (1 + (u32)jak1::BucketId::OCEAN_MID_AND_FAR);
+  if (dma.current_tag().kind == DmaTag::Kind::CALL) {
+    m_ocean_jak1->prepare_jak1(dma.at_offset(bucket), bucket + 16, chain_idx);
+  }
+}
+
 /*!
  * Main render function. This is called from the gfx loop with the chain passed from the game.
  */
@@ -1377,6 +1388,7 @@ void OpenGLRenderer::render(DmaFollower dma,
   m_render_state.reset();
   m_render_state.ee_main_memory = g_ee_main_mem;
   m_render_state.offset_of_s7 = offset_of_s7();
+  m_render_state.chain_idx = settings.chain_idx;
 
   {
     g_current_renderer = "frame-setup";

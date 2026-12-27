@@ -41,12 +41,17 @@ class OceanTexture {
 
   void make_texture_with_mipmaps(SharedRenderState* render_state, ScopedProfilerNode& prof);
 
+  void make_small_texture(SharedRenderState* render_state, ScopedProfilerNode& prof);
+
   bool m_generate_mipmaps;
+  bool m_generate_small_texture;
 
   static constexpr int TEX0_SIZE = 128;
   static constexpr int NUM_MIPS = 8;
   FramebufferTexturePair m_result_texture;
   FramebufferTexturePair m_temp_texture;
+  static constexpr int SMALL_SIZE = 16;
+  FramebufferTexturePair m_small_texture;
   GpuTexture* m_tex0_gpu = nullptr;
 
   // (deftype ocean-texture-constants (structure)

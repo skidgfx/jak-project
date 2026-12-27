@@ -50,6 +50,8 @@ struct RenderOptions {
 
   float pmode_alp_register = 1.f;
 
+  u64 chain_idx = 0;  // number of the DMA chain from the game
+
   int brightness_contrast_color = 0;    // 0 - no change
   int brightness_contrast_alpha = 128;  // 128 - no change
 
@@ -78,6 +80,12 @@ class OpenGLRenderer {
               const RenderOptions& settings,
               const std::shared_ptr<const VideoFrame>& movie_frame = nullptr,
               u32 movie_caption_chain = 0);
+
+  /*!
+   * Do work for the next DMA chain in advance. This is called from the game's thread when the game
+   * is waiting for the renderer. The chain may not have its end yet.
+   */
+  void prepare(const DmaFollower& dma, u64 chain_idx);
 
  private:
   void setup_frame(const RenderOptions& settings);
@@ -135,6 +143,7 @@ class OpenGLRenderer {
   // jak x: viewport that a bucket draws to, -1 for the whole screen
   std::vector<s8> m_bucket_viewports;
   int m_init_viewport = -1;
+  class OceanMidAndFar* m_ocean_jak1 = nullptr;
   class BlitDisplays* m_blit_displays = nullptr;
   MovieRenderer m_movie_renderer;
   std::unique_ptr<DirectRenderer> m_movie_caption_renderer;

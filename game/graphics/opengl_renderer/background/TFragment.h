@@ -123,6 +123,7 @@ class TFragment : public BucketRenderer {
     GLuint index_buffer = -1;
     GLuint single_draw_index_buffer = -1;
     GLuint time_of_day_texture = -1;
+    TimeOfDayCache time_of_day_cache;
     GLuint vao = -1;
     u32 vert_count = 0;
     const std::vector<tfrag3::StripDraw>* draws = nullptr;

@@ -81,6 +81,7 @@ set(RUNTIME_SOURCE
         graphics/opengl_renderer/ocean/OceanMid_PS2.cpp
         graphics/opengl_renderer/ocean/OceanMid.cpp
         graphics/opengl_renderer/ocean/OceanMidAndFar.cpp
+        graphics/opengl_renderer/ocean/OceanMidWorker.cpp
         graphics/opengl_renderer/ocean/OceanNear_PS2.cpp
         graphics/opengl_renderer/ocean/OceanNear.cpp
         graphics/opengl_renderer/ocean/OceanTexture_PC.cpp
@@ -451,6 +452,7 @@ if (VITA)
         message(FATAL_ERROR "Set VITAGL_DIR to the folder with vitaGL")
     endif ()
     target_include_directories(runtime PUBLIC ${VITAGL_DIR}/source)
+    target_sources(runtime PRIVATE system/vita/frame_timer.cpp)
     target_sources(gk PRIVATE system/vita/vita_main.cpp system/vita/vita_gl.cpp system/vita/posix_stubs.c ${VITA_SAMPLES}/debugScreen.c)
     target_include_directories(gk PRIVATE ${VITA_SAMPLES})
     target_link_libraries(gk PRIVATE -pthread ${VITAGL_DIR}/libvitaGL.a
