@@ -20,6 +20,13 @@
 #include "third-party/zstd/lib/zstd.h"
 #ifdef OG_PLATFORM_PS4
 #include "ps4_kit.h"
+
+extern "C" size_t sceKernelGetDirectMemorySize(void);
+extern "C" int32_t sceKernelAvailableDirectMemorySize(off_t start,
+                                                      off_t end,
+                                                      size_t align,
+                                                      off_t* start_out,
+                                                      size_t* size_out);
 #endif
 
 namespace {
@@ -43,7 +50,13 @@ void log_memory() {
   const size_t in_use = ps4_heap_in_use_mib(&overflow_heaps);
   char report[160] = "";
   ps4rt_heap_report(report, sizeof(report));
-  lg::info("memory: {} MiB in use, {} overflow heaps, {}", in_use, overflow_heaps, report);
+  // What is left for more heaps. The graphics driver takes its memory from there too.
+  off_t start = 0;
+  size_t largest = 0;
+  sceKernelAvailableDirectMemorySize(0, (off_t)sceKernelGetDirectMemorySize(), 2 * 1024 * 1024,
+                                     &start, &largest);
+  lg::info("memory: {} MiB in use, {} overflow heaps, {}, {} MiB free for more", in_use,
+           overflow_heaps, report, largest >> 20);
 #endif
 }
 

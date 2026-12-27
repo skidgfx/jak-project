@@ -1,0 +1,46 @@
+From 65e855796dac804149f03f1e60d84315fc183a5d Mon Sep 17 00:00:00 2001
+From: opengoal <opengoal@localhost>
+Date: Sun, 27 Dec 2026 15:58:29 +0000
+Subject: [PATCH] PS4: zink reclaims a buffer whose batch state has been reused
+ (AI-assisted)
+
+A freed buffer whose batch was completed, reset and reused looked in use for as long as the batch
+state kept working. Two of those at the head of a slab allocator's reclaim list stop it
+(MAX_FAILED_RECLAIMS), and then every new buffer of that size range took new memory: the launcher
+lost about 15 MB a second on its Jak II screen, and the build there ran out of memory.
+---
+ src/gallium/drivers/zink/zink_bo.c | 13 ++++++++++++-
+ 1 file changed, 12 insertions(+), 1 deletion(-)
+
+diff --git a/src/gallium/drivers/zink/zink_bo.c b/src/gallium/drivers/zink/zink_bo.c
+index 4611cb3..e2cabed 100644
+--- a/src/gallium/drivers/zink/zink_bo.c
++++ b/src/gallium/drivers/zink/zink_bo.c
+@@ -151,12 +151,23 @@ bo_destroy(struct zink_screen *screen, struct pb_buffer *pbuf)
+    FREE(bo);
+ }
+ 
++static bool
++bo_usage_completed(struct zink_screen *screen, const struct zink_bo_usage *usage)
++{
++   /* The batch state may have been reset and reused since: then u describes a later batch.
++    * submit_count increments on batch submit and reset, so diff>1 means this bo's batch is done.
++    */
++   if (usage->u && usage->u->submit_count - usage->submit_count > 1)
++      return true;
++   return zink_screen_usage_check_completion(screen, usage->u);
++}
++
+ static bool
+ bo_can_reclaim(struct zink_screen *screen, struct pb_buffer *pbuf)
+ {
+    struct zink_bo *bo = zink_bo(pbuf);
+ 
+-   return zink_screen_usage_check_completion(screen, bo->reads.u) && zink_screen_usage_check_completion(screen, bo->writes.u);
++   return bo_usage_completed(screen, &bo->reads) && bo_usage_completed(screen, &bo->writes);
+ }
+ 
+ static bool
+-- 
+2.43.0
+
