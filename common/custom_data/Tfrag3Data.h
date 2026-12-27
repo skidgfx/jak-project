@@ -236,6 +236,14 @@ struct ShrubDraw {
   u32 num_triangles = 0;
 
   u16 proto_idx = 0;
+
+  // Parts of the draw that are close together, for culling. Not in the file, see static_strips.h
+  struct Chunk {
+    u32 first_index = 0;
+    u32 num_indices = 0;
+    math::Vector4f bsphere;
+  };
+  std::vector<Chunk> chunks;
   void serialize(Serializer& ser);
 };
 

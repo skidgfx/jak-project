@@ -138,6 +138,12 @@ class Tie3 : public BucketRenderer {
     u64 draw_mode = 0;  // strip or not, GL enum
   };
 
+#ifdef __vita__
+  static constexpr int kFarGeo = tfrag3::TIE_GEOS - 1;
+  bool use_far_geo() const;
+  void cull_by_distance(const math::Vector4f& camera_pos, Tree& tree, bool far_geo);
+#endif
+
   void envmap_second_pass_draw(const Tree& tree,
                                const TfragRenderSettings& settings,
                                SharedRenderState* render_state,

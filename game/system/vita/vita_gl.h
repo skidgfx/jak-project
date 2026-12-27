@@ -80,8 +80,9 @@ void delete_vertex_arrays(GLsizei count, const GLuint* vaos);
 void buffer_data(GLenum target, GLsizeiptr size, const void* data, GLenum usage);
 
 /*!
- * Like glBufferData with GL_ELEMENT_ARRAY_BUFFER, but doesn't make a copy, to save memory.
- * The vector can't change or go away while the buffer is used.
+ * Like glBufferData with GL_ELEMENT_ARRAY_BUFFER, but the GPU reads the indices directly, which
+ * makes glMultiDrawElements a lot faster. Other draws can't use this buffer. The indices can't have
+ * the restart index, see static_strips.h.
  */
 void set_static_indices(const std::vector<u32>& indices);
 void buffer_sub_data(GLenum target, GLintptr offset, GLsizeiptr size, const void* data);

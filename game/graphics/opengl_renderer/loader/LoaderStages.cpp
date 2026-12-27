@@ -294,6 +294,7 @@ class TieLoadStage : public LoaderStage {
           glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, tree_out.index_buffer);
 #ifdef __vita__
           vita_gl::set_static_indices(in_tree.unpacked.indices);
+          free_memory(in_tree.unpacked.indices);
 #else
           glBufferData(GL_ELEMENT_ARRAY_BUFFER, in_tree.unpacked.indices.size() * sizeof(u32),
                        nullptr, GL_STATIC_DRAW);

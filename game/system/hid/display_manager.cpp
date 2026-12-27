@@ -168,7 +168,23 @@ int DisplayManager::get_active_display_refresh_rate() {
   return 0;
 }
 
+#ifdef __vita__
+// The PS Vita has no list of display modes, and the game is too slow at the size of the screen
+// (960x544). These are the choices for the game resolution. 960x540 instead of 960x544 is on
+// purpose: settings files from before this list have 960x544, and they should get the new default.
+constexpr Resolution kVitaResolutions[] = {{960, 540, 960.f / 540},
+                                           {848, 480, 848.f / 480},
+                                           {720, 408, 720.f / 408},
+                                           {640, 362, 640.f / 362},
+                                           {480, 272, 480.f / 272}};
+constexpr Resolution kVitaDefaultResolution = kVitaResolutions[2];
+#endif
+
 int DisplayManager::get_screen_width() {
+#ifdef __vita__
+  // only used for the default resolution
+  return kVitaDefaultResolution.width;
+#endif
   const auto display_index = get_active_display_index();
   if (m_current_display_modes.size() > display_index) {
     return m_current_display_modes.at(display_index).screen_width;
@@ -177,6 +193,9 @@ int DisplayManager::get_screen_width() {
 }
 
 int DisplayManager::get_screen_height() {
+#ifdef __vita__
+  return kVitaDefaultResolution.height;
+#endif
   const auto display_index = get_active_display_index();
   if (m_current_display_modes.size() > display_index) {
     return m_current_display_modes.at(display_index).screen_height;
@@ -466,6 +485,11 @@ void DisplayManager::update_video_modes() {
 
 void DisplayManager::update_resolutions() {
   lg::info("[DISPLAY] Enumerating resolutions");
+#ifdef __vita__
+  m_available_resolutions.assign(std::begin(kVitaResolutions), std::end(kVitaResolutions));
+  m_available_window_sizes = m_available_resolutions;
+  return;
+#endif
   // Enumerate display's display modes to get the resolutions
   const auto active_display_index = get_active_display_index();
   if (active_display_index >= m_current_display_modes.size()) {

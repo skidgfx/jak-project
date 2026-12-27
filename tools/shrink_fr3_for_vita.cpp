@@ -51,11 +51,11 @@ int main(int argc, char** argv) {
 
     // only for debugging
     level.collision.vertices.clear();
-    // the Vita version always uses the first level of detail
+    // the Vita version only uses the first level of detail, and the last one of ties
     for (size_t geo = 1; geo < level.tfrag_trees.size(); geo++) {
       level.tfrag_trees[geo].clear();
     }
-    for (size_t geo = 1; geo < level.tie_trees.size(); geo++) {
+    for (size_t geo = 1; geo + 1 < level.tie_trees.size(); geo++) {
       level.tie_trees[geo].clear();
     }
 

@@ -404,6 +404,31 @@ void Tie3::render_from_another(SharedRenderState* render_state,
   draw_matching_draws_for_all_trees(lod(), m_common_data.settings, render_state, prof, category);
 }
 
+#ifdef __vita__
+/*!
+ * Is there a simple version of this level, for everything that's far away? The original game picks
+ * one of four versions for every object, but only the first and the last one are loaded.
+ */
+bool Tie3::use_far_geo() const {
+  return m_trees[kFarGeo].size() == m_trees[lod()].size();
+}
+
+/*!
+ * Hide what's drawn with the other version.
+ */
+void Tie3::cull_by_distance(const math::Vector4f& camera_pos, Tree& tree, bool far_geo) {
+  constexpr float kFarDistance = 4096 * 45;  // 45 meters
+  const auto& nodes = tree.vis->vis_nodes;
+  for (size_t i = 0; i < nodes.size(); i++) {
+    if (tree.vis_temp[i]) {
+      const float limit = kFarDistance + nodes[i].bsphere.w();
+      const auto offset = nodes[i].bsphere.xyz() - camera_pos.xyz();
+      tree.vis_temp[i] = (offset.squared_length() > limit * limit) == far_geo;
+    }
+  }
+}
+#endif
+
 void Tie3::draw_matching_draws_for_all_trees(int geom,
                                              const TfragRenderSettings& settings,
                                              SharedRenderState* render_state,
@@ -411,6 +436,11 @@ void Tie3::draw_matching_draws_for_all_trees(int geom,
                                              tfrag3::TieCategory category) {
   for (u32 i = 0; i < m_trees[geom].size(); i++) {
     draw_matching_draws_for_tree(i, geom, settings, render_state, prof, category);
+#ifdef __vita__
+    if (use_far_geo()) {
+      draw_matching_draws_for_tree(i, kFarGeo, settings, render_state, prof, category);
+    }
+#endif
   }
 }
 
@@ -422,6 +452,11 @@ void Tie3::setup_all_trees(int geom,
                            ScopedProfilerNode& prof) {
   for (u32 i = 0; i < m_trees[geom].size(); i++) {
     setup_tree(i, geom, settings, proto_vis_data, proto_vis_data_size, use_multidraw, prof);
+#ifdef __vita__
+    if (use_far_geo()) {
+      setup_tree(i, kFarGeo, settings, proto_vis_data, proto_vis_data_size, use_multidraw, prof);
+    }
+#endif
   }
 }
 
@@ -460,6 +495,11 @@ void Tie3::setup_tree(int idx,
     // need culling data
     cull_check_all_slow(settings.camera.planes, tree.vis->vis_nodes, settings.occlusion_culling,
                         tree.vis_temp.data());
+#ifdef __vita__
+    if (use_far_geo()) {
+      cull_by_distance(settings.camera.trans, tree, geom == kFarGeo);
+    }
+#endif
   }
 
   u32 num_tris = 0;

@@ -8,6 +8,7 @@
 #include "common/util/compress.h"
 
 #include "game/graphics/opengl_renderer/loader/LoaderStages.h"
+#include "game/graphics/opengl_renderer/loader/static_strips.h"
 
 #include "third-party/imgui/imgui.h"
 
@@ -17,14 +18,15 @@
 namespace {
 /*!
  * Remove the parts of a level that aren't drawn on the PS Vita: the collision, which is only for
- * debugging, and all levels of detail except for the best one.
+ * debugging, and most levels of detail.
  */
 void remove_unused_data(tfrag3::Level& level) {
   free_memory(level.collision.vertices);
   for (size_t geo = 1; geo < level.tfrag_trees.size(); geo++) {
     free_memory(level.tfrag_trees[geo]);
   }
-  for (size_t geo = 1; geo < level.tie_trees.size(); geo++) {
+  // the first and the last level of detail are used, see Tie3::use_far_geo.
+  for (size_t geo = 1; geo + 1 < level.tie_trees.size(); geo++) {
     free_memory(level.tie_trees[geo]);
   }
 }
@@ -39,6 +41,9 @@ void unpack_and_shrink(Tree& tree, Draws& draws) {
   for (auto& draw : draws) {
     free_memory(draw.runs);
     free_memory(draw.plain_indices);
+  }
+  if (tree.use_strips) {
+    connect_strips(tree.unpacked.indices, draws);
   }
   tree.unpacked.indices.shrink_to_fit();
 }
@@ -383,6 +388,7 @@ void Loader::loader_thread() {
           shrub_tree.unpack();
 #ifdef __vita__
           free_memory(shrub_tree.packed_vertices);
+          connect_strips(shrub_tree);
 #endif
         }
       }

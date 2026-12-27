@@ -4,8 +4,8 @@
  *
  * The biggest difference is in index buffers. The GPU has no primitive restart, so the triangle
  * strips of every draw are joined to a single one. The CPU can't read quickly from memory of
- * the GPU, so index buffers are never uploaded. They stay in normal memory, and vitaGL copies the
- * indices of every draw.
+ * the GPU, so most index buffers are never uploaded. They stay in normal memory, and vitaGL copies
+ * the indices of every draw. The exception are the triangles of levels, see set_static_indices.
  */
 
 #include "vita_gl.h"
@@ -53,15 +53,18 @@
 #undef glUseProgram
 #undef glBlendFuncSeparate
 
+// the context of vitaGL
+extern "C" SceGxmContext* gxm_context;
+
 namespace vita_gl {
 namespace {
 constexpr u32 kRestartIndex = UINT32_MAX;
 
 struct IndexBuffer {
-  std::vector<u32> storage;
-  // these point to storage, or to the data of a level (see set_static_indices)
-  const u32* data = nullptr;
-  size_t count = 0;
+  std::vector<u32> data;
+  // Only for the triangles of a level, see set_static_indices. The GPU can read this.
+  const u32* gpu_data = nullptr;
+  size_t gpu_count = 0;
 };
 
 std::unordered_map<GLuint, IndexBuffer> g_index_buffers;
@@ -99,7 +102,6 @@ std::map<std::string, double> g_times;
 u64 g_index_count = 0;
 u64 g_draw_count = 0;
 double g_draw_seconds = 0;
-double g_index_seconds = 0;
 
 // Without a program nothing is drawn, see Shader::activate.
 bool has_program() {
@@ -155,12 +157,10 @@ void add_indices(GLenum mode, const u32* indices, size_t count) {
 
 void add_indices_from_buffer(GLenum mode, GLsizei count, GLenum type, const void* offset) {
   ASSERT(type == GL_UNSIGNED_INT);
-  Timer timer;
   const auto& buffer = current_index_buffer();
   const size_t first = (uintptr_t)offset / sizeof(u32);
-  ASSERT(first + count <= buffer.count);
-  add_indices(mode, buffer.data + first, count);
-  g_index_seconds += timer.getSeconds();
+  ASSERT(first + count <= buffer.data.size());
+  add_indices(mode, buffer.data.data() + first, count);
 }
 
 void draw_indices(GLenum mode) {
@@ -171,6 +171,55 @@ void draw_indices(GLenum mode) {
     glDrawElements(mode, g_indices.size, GL_UNSIGNED_INT, g_indices.data.get());
     g_draw_seconds += timer.getSeconds();
   }
+}
+
+/*!
+ * Draw from a buffer that the GPU can read. Only the first draw needs vitaGL, which sets everything
+ * up. The next ones have the same state, so all that they need is a command for the GPU.
+ */
+void multi_draw_static(GLenum mode,
+                       const GLsizei* counts,
+                       const void* const* offsets,
+                       GLsizei draw_count) {
+  if (!has_program()) {
+    return;
+  }
+  // Drawing a few invisible triangles is faster than another draw.
+  constexpr size_t kMaxGap = 96;
+
+  const auto& buffer = current_index_buffer();
+  const auto primitive =
+      mode == GL_TRIANGLES ? SCE_GXM_PRIMITIVE_TRIANGLES : SCE_GXM_PRIMITIVE_TRIANGLE_STRIP;
+  Timer timer;
+  bool first_draw = true;
+  for (GLsizei i = 0; i < draw_count;) {
+    const size_t begin = (uintptr_t)offsets[i] / sizeof(u32);
+    size_t end = begin + counts[i];
+    for (i++; i < draw_count; i++) {
+      const size_t next = (uintptr_t)offsets[i] / sizeof(u32);
+      if (next < end || next - end > kMaxGap) {
+        break;
+      }
+      end = next + counts[i];
+    }
+    ASSERT(end <= buffer.gpu_count);
+    if (end == begin) {
+      continue;
+    }
+
+    if (first_draw) {
+      first_draw = false;
+      glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, g_index_buffer_of_vao[g_vao]);
+      glDrawElements(mode, end - begin, GL_UNSIGNED_INT, (void*)(begin * sizeof(u32)));
+      glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+    } else {
+      sceGxmDraw(gxm_context, primitive, SCE_GXM_INDEX_FORMAT_U32, buffer.gpu_data + begin,
+                 end - begin);
+    }
+    g_index_count += end - begin;
+    g_draw_count++;
+  }
+  g_draw_seconds += timer.getSeconds();
 }
 
 }  // namespace
@@ -292,9 +341,7 @@ void swap_buffers() {
   Timer swap_timer;
   vglSwapBuffers(GL_FALSE);
   add_time("swap", swap_timer.getSeconds());
-  add_time("(all index conversion)", g_index_seconds);
   add_time("(all glDrawElements)", g_draw_seconds);
-  g_index_seconds = 0;
   g_draw_seconds = 0;
 
   // there's no other way to measure this on the console
@@ -398,12 +445,11 @@ void delete_vertex_arrays(GLsizei count, const GLuint* vaos) {
 void buffer_data(GLenum target, GLsizeiptr size, const void* data, GLenum usage) {
   if (target == GL_ELEMENT_ARRAY_BUFFER) {
     auto& buffer = current_index_buffer();
-    buffer.storage.resize(size / sizeof(u32));
+    ASSERT(!buffer.gpu_data);
+    buffer.data.resize(size / sizeof(u32));
     if (data) {
-      memcpy(buffer.storage.data(), data, size);
+      memcpy(buffer.data.data(), data, size);
     }
-    buffer.data = buffer.storage.data();
-    buffer.count = buffer.storage.size();
   } else if (size > 0) {
     glBufferData(target, size, data, usage);
   }
@@ -412,18 +458,24 @@ void buffer_data(GLenum target, GLsizeiptr size, const void* data, GLenum usage)
 void buffer_sub_data(GLenum target, GLintptr offset, GLsizeiptr size, const void* data) {
   if (target == GL_ELEMENT_ARRAY_BUFFER) {
     auto& buffer = current_index_buffer();
-    ASSERT((size_t)(offset + size) <= buffer.storage.size() * sizeof(u32));
-    memcpy((u8*)buffer.storage.data() + offset, data, size);
+    ASSERT((size_t)(offset + size) <= buffer.data.size() * sizeof(u32));
+    memcpy((u8*)buffer.data.data() + offset, data, size);
   } else if (size > 0) {
     glBufferSubData(target, offset, size, data);
   }
 }
 
 void set_static_indices(const std::vector<u32>& indices) {
+  if (indices.empty()) {
+    return;
+  }
+  const GLuint id = g_index_buffer_of_vao[g_vao];
   auto& buffer = current_index_buffer();
-  buffer.storage = std::vector<u32>();
-  buffer.data = indices.data();
-  buffer.count = indices.size();
+  glNamedBufferData(id, indices.size() * sizeof(u32), indices.data(), GL_STATIC_DRAW);
+  buffer.gpu_data = (const u32*)glMapNamedBuffer(id, GL_WRITE_ONLY);
+  glUnmapNamedBuffer(id);
+  ASSERT(buffer.gpu_data);
+  buffer.gpu_count = indices.size();
 }
 
 void draw_elements(GLenum mode, GLsizei count, GLenum type, const void* offset) {
@@ -472,6 +524,10 @@ void multi_draw_elements(GLenum mode,
                          GLenum type,
                          const void* const* offsets,
                          GLsizei draw_count) {
+  if (current_index_buffer().gpu_data) {
+    multi_draw_static(mode, counts, offsets, draw_count);
+    return;
+  }
   g_indices.size = 0;
   for (GLsizei i = 0; i < draw_count; i++) {
     add_indices_from_buffer(mode, counts[i], type, offsets[i]);

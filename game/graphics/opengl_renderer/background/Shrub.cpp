@@ -87,6 +87,9 @@ void Shrub::update_load(const LevelData* loader_data) {
       (void)draw;
       // num_grps += draw.vis_groups.size(); TODO
       max_num_grps += 1;
+#ifdef __vita__
+      num_grps += draw.chunks.size();
+#endif
     }
     max_num_grps = std::max(max_num_grps, num_grps);
 
@@ -272,6 +275,34 @@ void update_vis_mask(std::vector<bool>& vis_mask,
     }
   }
 }
+
+#ifdef __vita__
+/*!
+ * Draw only the chunks that are on screen, and not too far away.
+ */
+void make_multidraws_from_chunks(std::pair<int, int>* draw_ptrs_out,
+                                 GLsizei* counts_out,
+                                 void** index_offsets_out,
+                                 const std::vector<tfrag3::ShrubDraw>& draws,
+                                 const GoalBackgroundCameraData& camera) {
+  constexpr float kMaxDistance = 4096 * 150;  // 150 meters
+  int md_idx = 0;
+  for (size_t i = 0; i < draws.size(); i++) {
+    draw_ptrs_out[i].first = md_idx;
+    for (const auto& chunk : draws[i].chunks) {
+      const float limit = kMaxDistance + chunk.bsphere.w();
+      const auto offset = chunk.bsphere.xyz() - camera.trans.xyz();
+      if (offset.squared_length() < limit * limit &&
+          sphere_in_view_ref(chunk.bsphere, camera.planes)) {
+        counts_out[md_idx] = chunk.num_indices;
+        index_offsets_out[md_idx] = (void*)(chunk.first_index * sizeof(u32));
+        md_idx++;
+      }
+    }
+    draw_ptrs_out[i].second = md_idx - draw_ptrs_out[i].first;
+  }
+}
+#endif
 }  // namespace
 
 void Shrub::render_tree(int idx,
@@ -325,9 +356,15 @@ void Shrub::render_tree(int idx,
     glBufferData(GL_ELEMENT_ARRAY_BUFFER, idx_buffer_size * sizeof(u32), m_cache.index_temp.data(),
                  GL_STREAM_DRAW);
   } else {
+#ifdef __vita__
+    make_multidraws_from_chunks(
+        m_cache.multidraw_offset_per_stripdraw.data(), m_cache.multidraw_count_buffer.data(),
+        m_cache.multidraw_index_offset_buffer.data(), *tree.draws, settings.camera);
+#else
     make_all_visible_multidraws(m_cache.multidraw_offset_per_stripdraw.data(),
                                 m_cache.multidraw_count_buffer.data(),
                                 m_cache.multidraw_index_offset_buffer.data(), *tree.draws);
+#endif
   }
 
   tree.perf.index_time.add(index_timer.getSeconds());
