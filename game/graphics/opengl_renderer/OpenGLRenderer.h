@@ -11,6 +11,7 @@
 #include "game/graphics/opengl_renderer/Fbo.h"
 #include "game/graphics/opengl_renderer/MovieRenderer.h"
 #include "game/graphics/opengl_renderer/Profiler.h"
+#include "game/graphics/opengl_renderer/RenderWorker.h"
 #include "game/graphics/opengl_renderer/Shader.h"
 #include "game/graphics/opengl_renderer/TextureAnimator.h"
 #include "game/graphics/opengl_renderer/foreground/Generic2.h"
@@ -144,6 +145,13 @@ class OpenGLRenderer {
   std::vector<s8> m_bucket_viewports;
   int m_init_viewport = -1;
   class OceanMidAndFar* m_ocean_jak1 = nullptr;
+
+  // Renderers of jak 1 that can use the worker. This is only used with the shaders for the PS Vita,
+  // because it has slow cores.
+  class ShadowRenderer* m_shadow_jak1 = nullptr;
+  class OceanNear* m_ocean_near_jak1 = nullptr;
+  class Sprite3* m_sprite_jak1 = nullptr;
+  std::unique_ptr<RenderWorker> m_worker;
   class BlitDisplays* m_blit_displays = nullptr;
   MovieRenderer m_movie_renderer;
   std::unique_ptr<DirectRenderer> m_movie_caption_renderer;

@@ -173,7 +173,13 @@ void Sprite3::render_distorter(DmaFollower& dma,
     auto prof_node = prof.make_scoped_child("dma");
     distort_dma(render_state->version, dma, prof_node);
   }
+  distort_draw_all(render_state, prof);
+}
 
+/*!
+ * Draw what the last call to distort_dma found.
+ */
+void Sprite3::distort_draw_all(SharedRenderState* render_state, ScopedProfilerNode& prof) {
   if (!m_enabled || !m_distort_enable) {
     // Distort disabled, we can stop here since all the DMA has been read
     return;

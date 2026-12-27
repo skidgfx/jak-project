@@ -19,7 +19,7 @@ void OceanMidAndFar::draw_debug_window() {
 
 void OceanMidAndFar::init_textures(TexturePool& pool, GameVersion version) {
   if (version == GameVersion::Jak1) {
-    m_mid_worker = std::make_unique<OceanMidWorker>(m_mid_renderer);
+    m_mid_worker = std::make_unique<OceanMidWorker>(m_texture_renderer, m_mid_renderer);
   }
   m_texture_renderer.init_textures(pool, version);
   m_envmap_renderer.init_textures(pool, version);
@@ -148,7 +148,8 @@ void OceanMidAndFar::render_jak1(DmaFollower& dma,
   {
     auto p = prof.make_scoped_child("texture");
     OG_VITA_TIME("ocean texture");
-    m_texture_renderer.handle_ocean_texture_jak1(dma, render_state, p);
+    const auto& data = m_mid_worker->finish_texture(dma, render_state->chain_idx);
+    m_texture_renderer.draw_jak1(data, render_state, p);
   }
 
   {

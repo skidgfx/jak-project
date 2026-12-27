@@ -2,6 +2,7 @@
 
 #include "game/common/vu.h"
 #include "game/graphics/opengl_renderer/BucketRenderer.h"
+#include "game/graphics/opengl_renderer/RenderWorker.h"
 
 class ShadowRenderer : public BucketRenderer {
  public:
@@ -10,7 +11,13 @@ class ShadowRenderer : public BucketRenderer {
   void render(DmaFollower& dma, SharedRenderState* render_state, ScopedProfilerNode& prof) override;
   void draw_debug_window() override;
 
+  /*!
+   * Make the vertices of this frame on the worker. dma is the start of the bucket.
+   */
+  void start(const DmaFollower& dma, u32 next_bucket, RenderWorker& worker);
+
  private:
+  bool make_vertices(DmaFollower& dma, u32 next_bucket);
   void run_mscal_vu2c(u16 imm);
   void xgkick(u16 imm);
   void run_mscal10_vu2c();  // identical in jak 2
@@ -127,4 +134,10 @@ class ShadowRenderer : public BucketRenderer {
   } m_ogl;
 
   bool m_debug_draw_volume = false;
+
+  RenderWorker* m_worker = nullptr;
+  RenderWorker::Job m_job;
+  // results of the job
+  DmaFollower m_job_end;
+  bool m_job_has_shadows = false;
 };

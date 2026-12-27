@@ -2,6 +2,7 @@
 
 #include "game/common/vu.h"
 #include "game/graphics/opengl_renderer/BucketRenderer.h"
+#include "game/graphics/opengl_renderer/RenderWorker.h"
 #include "game/graphics/opengl_renderer/ocean/CommonOceanRenderer.h"
 #include "game/graphics/opengl_renderer/ocean/OceanTexture.h"
 
@@ -15,7 +16,13 @@ class OceanNear : public BucketRenderer {
   void draw_debug_window() override;
   void init_textures(TexturePool& pool, GameVersion version) override;
 
+  /*!
+   * Make the vertices of this frame on the worker. dma is the start of the bucket. Only for jak 1.
+   */
+  void start_jak1(const DmaFollower& dma, u32 next_bucket, RenderWorker& worker);
+
  private:
+  bool make_vertices_jak1(DmaFollower& dma, u32 next_bucket);
   void run_call0_vu2c();
   void run_call0_vu2c_jak2();
   void run_call39_vu2c();
@@ -32,6 +39,12 @@ class OceanNear : public BucketRenderer {
 
   OceanTexture m_texture_renderer;
   CommonOceanRenderer m_common_ocean_renderer;
+
+  RenderWorker* m_worker = nullptr;
+  RenderWorker::Job m_job;
+  // results of the job, with the vertices in m_common_ocean_renderer
+  DmaFollower m_job_end;
+  bool m_job_has_ocean = false;
 
   bool m_buffer_toggle = false;
   static constexpr int VU1_INPUT_BUFFER_BASE = 0;

@@ -379,7 +379,7 @@ void OceanTexture::xgkick_PC(Vf* src) {
   const u8* data = (const u8*)src;
 
   for (u32 i = 0; i < NUM_VERTS_PER_STRIP; i++) {
-    auto& v = m_pc.vertex_dynamic[m_pc.vtx_idx];
+    auto& v = m_out->vertices[m_out->vertex_count];
     // st
     memcpy(&v.s, data + offset, sizeof(float) * 2);
     // rgbaq
@@ -390,7 +390,7 @@ void OceanTexture::xgkick_PC(Vf* src) {
 
     // xyz2
     offset += 48;
-    m_pc.vtx_idx++;
+    m_out->vertex_count++;
   }
 }
 
@@ -628,21 +628,24 @@ void OceanTexture::run_L3_PC_jak2() {
   // clang-format on
 }
 
-void OceanTexture::setup_renderer() {
-  m_pc.vtx_idx = 0;
+void OceanTexture::setup_renderer(FrameData& out) {
+  m_out = &out;
+  out.vertices.resize(NUM_VERTS);
+  out.vertex_count = 0;
 }
 
-void OceanTexture::flush(SharedRenderState* render_state, ScopedProfilerNode& prof) {
-  ASSERT(m_pc.vtx_idx == 2112);
+void OceanTexture::flush(const FrameData& data,
+                         SharedRenderState* render_state,
+                         ScopedProfilerNode& prof) {
+  ASSERT(data.vertex_count == NUM_VERTS);
   glBindVertexArray(m_pc.vao);
   glBindBuffer(GL_ARRAY_BUFFER, m_pc.dynamic_vertex_buffer);
-  glBufferData(GL_ARRAY_BUFFER, sizeof(Vertex) * NUM_VERTS, m_pc.vertex_dynamic.data(),
-               GL_DYNAMIC_DRAW);
+  glBufferData(GL_ARRAY_BUFFER, sizeof(Vertex) * NUM_VERTS, data.vertices.data(), GL_DYNAMIC_DRAW);
   glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, m_pc.gl_index_buffer);
 
   render_state->shaders[ShaderId::OCEAN_TEXTURE].activate();
 
-  GsTex0 tex0(m_envmap_adgif.tex0_data);
+  GsTex0 tex0(data.envmap_adgif.tex0_data);
   auto lookup = render_state->texture_pool->lookup(tex0.tbp0());
   if (!lookup) {
     lookup = render_state->texture_pool->get_placeholder_texture();
@@ -672,7 +675,6 @@ void OceanTexture::flush(SharedRenderState* render_state, ScopedProfilerNode& pr
 void OceanTexture::init_pc() {
   int i = 0;
   m_pc.vertex_positions.resize(NUM_VERTS);
-  m_pc.vertex_dynamic.resize(NUM_VERTS);
   m_pc.index_buffer.clear();
   for (u32 strip = 0; strip < NUM_STRIPS; strip++) {
     u32 lo = 64 * strip;

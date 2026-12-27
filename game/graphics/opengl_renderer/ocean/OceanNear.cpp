@@ -158,12 +158,44 @@ void OceanNear::render_jak1(DmaFollower& dma,
       m_texture_renderer.handle_ocean_texture_jak1(dma, render_state, p);
   }
 
+  bool has_ocean;
+  if (m_worker && m_worker->finish(m_job)) {
+    dma = m_job_end;
+    has_ocean = m_job_has_ocean;
+  } else {
+    has_ocean = make_vertices_jak1(dma, render_state->next_bucket);
+  }
+  if (has_ocean) {
+    m_common_ocean_renderer.flush_near(render_state, prof);
+  }
+}
+
+void OceanNear::start_jak1(const DmaFollower& dma, u32 next_bucket, RenderWorker& worker) {
+  DmaFollower ocean = dma;
+  ocean.read_and_advance();
+  if (!m_enabled || ocean.current_tag().kind == DmaTag::Kind::CALL) {
+    return;
+  }
+  m_worker = &worker;
+  worker.start(m_job, [this, ocean, next_bucket] {
+    OG_VITA_TIME("(ocean near on worker)");
+    m_job_end = ocean;
+    OceanTexture::skip_data_jak1(m_job_end);
+    m_job_has_ocean = make_vertices_jak1(m_job_end, next_bucket);
+  });
+}
+
+/*!
+ * Run the VU programs for the data after the ocean texture. This doesn't use OpenGL, so it can run
+ * on any thread. Returns if there is something to draw.
+ */
+bool OceanNear::make_vertices_jak1(DmaFollower& dma, u32 next_bucket) {
   if (dma.current_tag().qwc != 2) {
     lg::error("abort OceanNear::render!");
-    while (dma.current_tag_offset() != render_state->next_bucket) {
+    while (dma.current_tag_offset() != next_bucket) {
       dma.read_and_advance();
     }
-    return;
+    return false;
   }
 
   // direct setup
@@ -213,11 +245,10 @@ void OceanNear::render_jak1(DmaFollower& dma,
     }
   }
 
-  while (dma.current_tag_offset() != render_state->next_bucket) {
+  while (dma.current_tag_offset() != next_bucket) {
     dma.read_and_advance();
   }
-
-  m_common_ocean_renderer.flush_near(render_state, prof);
+  return true;
 }
 
 void OceanNear::render_jak2(DmaFollower& dma,

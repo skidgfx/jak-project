@@ -118,13 +118,14 @@ void draw_arrays_instanced(GLenum mode, GLint first, GLsizei count, GLsizei inst
 void bind_texture(GLenum target, GLuint texture);
 void delete_textures(GLsizei count, const GLuint* textures);
 
-
 /*!
  * Replace the first bytes of the texture that was bound last. The rest of the texture becomes
  * undefined. This is a lot faster than glTexSubImage2D for textures that change every frame.
  */
 void update_dynamic_texture(size_t size, const void* pixels);
 GLint get_uniform_location(GLuint program, const char* name);
+void uniform_1i(GLint location, GLint value);
+void uniform_1f(GLint location, GLfloat value);
 void use_program(GLuint program);
 void blend_func_separate(GLenum src_rgb, GLenum dst_rgb, GLenum src_a, GLenum dst_a);
 void clear_color_buffer(const float* color);
@@ -154,6 +155,8 @@ void clear_color_buffer(const float* color);
 #define glBindTexture vita_gl::bind_texture
 #define glDeleteTextures vita_gl::delete_textures
 #define glGetUniformLocation vita_gl::get_uniform_location
+#define glUniform1i vita_gl::uniform_1i
+#define glUniform1f vita_gl::uniform_1f
 #define glUseProgram vita_gl::use_program
 #define glBlendFuncSeparate vita_gl::blend_func_separate
 #define glBlendFunc(src, dst) vita_gl::blend_func_separate(src, dst, src, dst)

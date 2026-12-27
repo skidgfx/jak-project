@@ -292,17 +292,39 @@ void first_tfrag_draw_setup(const GoalBackgroundCameraData& settings,
 }
 
 bool TimeOfDayCache::update(const math::Vector<s32, 4> itimes[4]) {
-  bool changed = !m_valid;
+  // interp_time_of_day only uses two weights per value, and 64 is a weight of 1.
+  constexpr int SMALL_CHANGE = 1;
+  int change = 0;
   for (int i = 0; i < 4; i++) {
     for (int j = 0; j < 4; j++) {
-      // interp_time_of_day only uses these bits
-      const s32 value = itimes[i][j] & 0x00ff00ff;
-      changed |= m_itimes[i][j] != value;
-      m_itimes[i][j] = value;
+      for (int shift : {0, 16}) {
+        const int old_weight = (m_itimes[i][j] >> shift) & 0xff;
+        const int new_weight = (itimes[i][j] >> shift) & 0xff;
+        change = std::max(change, std::abs(new_weight - old_weight));
+      }
     }
   }
+
+  if (m_valid &&
+      (change == 0 || (change <= SMALL_CHANGE && m_skipped_frames < MAX_SKIPPED_FRAMES))) {
+    if (change > 0) {
+      m_skipped_frames++;
+    }
+    return false;
+  }
+
+  if (m_valid) {
+    m_skipped_frames = 0;
+  } else {
+    // don't update all trees of a level in the same frame
+    static int next_start = 0;
+    m_skipped_frames = next_start++ % (MAX_SKIPPED_FRAMES + 1);
+  }
+  for (int i = 0; i < 4; i++) {
+    m_itimes[i] = itimes[i];
+  }
   m_valid = true;
-  return changed;
+  return true;
 }
 
 void interp_time_of_day_slow(const math::Vector<s32, 4> itimes[4],

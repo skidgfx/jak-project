@@ -181,6 +181,35 @@ void ShadowRenderer::render(DmaFollower& dma,
     return;
   }
 
+  bool has_shadows;
+  if (m_worker && m_worker->finish(m_job)) {
+    dma = m_job_end;
+    has_shadows = m_job_has_shadows;
+  } else {
+    has_shadows = make_vertices(dma, render_state->next_bucket);
+  }
+  if (has_shadows) {
+    draw(render_state, prof);
+  }
+}
+
+void ShadowRenderer::start(const DmaFollower& dma, u32 next_bucket, RenderWorker& worker) {
+  if (!m_enabled) {
+    return;
+  }
+  m_worker = &worker;
+  worker.start(m_job, [this, dma, next_bucket] {
+    OG_VITA_TIME("(shadow on worker)");
+    m_job_end = dma;
+    m_job_has_shadows = make_vertices(m_job_end, next_bucket);
+  });
+}
+
+/*!
+ * Run the VU programs for the whole bucket. This doesn't use OpenGL, so it can run on any thread.
+ * Returns if there is something to draw.
+ */
+bool ShadowRenderer::make_vertices(DmaFollower& dma, u32 next_bucket) {
   m_next_vertex = 0;
   m_next_back_index = 0;
   m_next_front_index = 0;
@@ -197,8 +226,8 @@ void ShadowRenderer::render(DmaFollower& dma,
     for (int i = 0; i < 4; i++) {
       dma.read_and_advance();
     }
-    ASSERT(dma.current_tag_offset() == render_state->next_bucket);
-    return;
+    ASSERT(dma.current_tag_offset() == next_bucket);
+    return false;
   }
 
   {
@@ -324,9 +353,9 @@ void ShadowRenderer::render(DmaFollower& dma,
   for (int i = 0; i < 4; i++) {
     dma.read_and_advance();
   }
-  ASSERT(dma.current_tag_offset() == render_state->next_bucket);
+  ASSERT(dma.current_tag_offset() == next_bucket);
 
-  draw(render_state, prof);
+  return true;
 }
 
 void ShadowRenderer::draw(SharedRenderState* render_state, ScopedProfilerNode& prof) {

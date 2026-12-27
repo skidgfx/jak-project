@@ -8,6 +8,32 @@
 class OceanTexture {
  public:
   OceanTexture(bool generate_mipmaps);
+
+  // note: if we used u16's for s/t, we could make this 8 bytes, but I'm afraid that some GPUs
+  // will be unhappy with that format.
+  struct Vertex {
+    float s, t;
+    math::Vector<u8, 4> rgba;
+    u32 pad;
+  };
+  static_assert(sizeof(Vertex) == 16);
+
+  /*!
+   * What's needed to draw the texture of a frame.
+   */
+  struct FrameData {
+    AdGifData envmap_adgif;
+    std::vector<Vertex> vertices;
+    u32 vertex_count = 0;
+  };
+
+  /*!
+   * Make the vertices, and skip the data. This doesn't use OpenGL, so it can run on any thread.
+   */
+  void compute_jak1(DmaFollower& dma, FrameData& out);
+  void draw_jak1(const FrameData& data, SharedRenderState* render_state, ScopedProfilerNode& prof);
+  static void skip_data_jak1(DmaFollower& dma);
+
   /*!
    * If another renderer already made the texture for this frame, skip the data and return true.
    */
@@ -33,8 +59,8 @@ class OceanTexture {
   void run_L2_PC_jak2();
   void run_L3_PC_jak2();
 
-  void setup_renderer();
-  void flush(SharedRenderState* render_state, ScopedProfilerNode& prof);
+  void setup_renderer(FrameData& out);
+  void flush(const FrameData& data, SharedRenderState* render_state, ScopedProfilerNode& prof);
 
   void init_pc();
   void destroy_pc();
@@ -74,7 +100,8 @@ class OceanTexture {
   } m_texture_constants;
   static_assert(sizeof(OceanTextureConstants) == 112);
 
-  AdGifData m_envmap_adgif;
+  FrameData m_frame_data;
+  FrameData* m_out = nullptr;  // where the vertices go
 
   Vf m_texture_vertices_a[192];
   Vf m_texture_vertices_b[192];
@@ -128,19 +155,9 @@ class OceanTexture {
   static constexpr u32 NUM_VERTS_PER_STRIP = 66;
   static constexpr u32 NUM_VERTS = NUM_STRIPS * NUM_VERTS_PER_STRIP;
 
-  // note: if we used u16's for s/t, we could make this 8 bytes, but I'm afraid that some GPUs
-  // will be unhappy with that format.
-  struct Vertex {
-    float s, t;
-    math::Vector<u8, 4> rgba;
-    u32 pad;
-  };
-  static_assert(sizeof(Vertex) == 16);
   struct {
     std::vector<math::Vector2f> vertex_positions;
-    std::vector<Vertex> vertex_dynamic;
     std::vector<u32> index_buffer;
-    u32 vtx_idx = 0;
 
     GLuint vao, static_vertex_buffer, dynamic_vertex_buffer, gl_index_buffer;
   } m_pc;

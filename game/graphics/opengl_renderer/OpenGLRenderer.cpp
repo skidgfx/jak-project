@@ -1146,8 +1146,9 @@ void OpenGLRenderer::init_bucket_renderers_jak1() {
 
   init_bucket_renderer<Generic2BucketRenderer>("common-alpha-generic", BucketCategory::GENERIC,
                                                BucketId::GENERIC_ALPHA, m_generic2,
-                                               Generic2::Mode::NORMAL);                     // 46
-  init_bucket_renderer<ShadowRenderer>("shadow", BucketCategory::OTHER, BucketId::SHADOW);  // 47
+                                               Generic2::Mode::NORMAL);  // 46
+  m_shadow_jak1 = init_bucket_renderer<ShadowRenderer>("shadow", BucketCategory::OTHER,
+                                                       BucketId::SHADOW);  // 47
 
   //-----------------------
   // LEVEL 0 pris texture
@@ -1204,7 +1205,8 @@ void OpenGLRenderer::init_bucket_renderers_jak1() {
                                                BucketId::GENERIC_WATER_LEVEL1, m_generic2,
                                                Generic2::Mode::NORMAL);  // 62
 
-  init_bucket_renderer<OceanNear>("ocean-near", BucketCategory::OCEAN, BucketId::OCEAN_NEAR);  // 63
+  m_ocean_near_jak1 = init_bucket_renderer<OceanNear>("ocean-near", BucketCategory::OCEAN,
+                                                      BucketId::OCEAN_NEAR);  // 63
 
   //-----------------------
   // DEPTH CUE
@@ -1217,7 +1219,8 @@ void OpenGLRenderer::init_bucket_renderers_jak1() {
   init_bucket_renderer<TextureUploadHandler>("common-tex", BucketCategory::TEX,
                                              BucketId::PRE_SPRITE_TEX, m_texture_animator);  // 65
 
-  init_bucket_renderer<Sprite3>("sprite", BucketCategory::SPRITE, BucketId::SPRITE);  // 66
+  m_sprite_jak1 =
+      init_bucket_renderer<Sprite3>("sprite", BucketCategory::SPRITE, BucketId::SPRITE);  // 66
 
 #ifdef __vita__
   // the normal sizes need 100 MB of memory. A full batch is drawn, so smaller ones also work.
@@ -1739,6 +1742,22 @@ void OpenGLRenderer::dispatch_buckets_jak1(DmaFollower dma,
   ASSERT(dma.current_tag_offset() == m_render_state.next_bucket);
   m_render_state.next_bucket += 16;
 
+#ifdef OG_GLES_SHADERS
+  if (!m_worker) {
+    m_worker = std::make_unique<RenderWorker>("render-worker");
+  }
+  const auto bucket_offset = [&](jak1::BucketId id) {
+    return m_render_state.buckets_base + 16 * (u32)id;
+  };
+  {
+    const u32 shadow = bucket_offset(jak1::BucketId::SHADOW);
+    m_shadow_jak1->start(dma.at_offset(shadow), shadow + 16, *m_worker);
+    const u32 ocean = bucket_offset(jak1::BucketId::OCEAN_NEAR);
+    m_ocean_near_jak1->start_jak1(dma.at_offset(ocean), ocean + 16, *m_worker);
+  }
+  bool started_sprites = false;
+#endif
+
   // loop over the buckets!
   for (size_t bucket_id = 0; bucket_id < m_bucket_renderers.size(); bucket_id++) {
     auto& renderer = m_bucket_renderers[bucket_id];
@@ -1757,6 +1776,15 @@ void OpenGLRenderer::dispatch_buckets_jak1(DmaFollower dma,
     m_render_state.next_bucket += 16;
     vif_interrupt_callback(bucket_id);
     m_category_times[(int)m_bucket_categories[bucket_id]] += bucket_prof.get_elapsed_time();
+#ifdef OG_GLES_SHADERS
+    // the sprites need the camera, which comes from the first renderer of a level
+    if (!started_sprites && m_render_state.has_pc_data &&
+        bucket_id < (size_t)jak1::BucketId::SPRITE) {
+      started_sprites = true;
+      const u32 sprite = bucket_offset(jak1::BucketId::SPRITE);
+      m_sprite_jak1->start_jak1(dma.at_offset(sprite), sprite + 16, &m_render_state, *m_worker);
+    }
+#endif
 #ifdef __vita__
     vita_gl::add_time(renderer->name_and_id(), bucket_prof.get_elapsed_time());
 #endif

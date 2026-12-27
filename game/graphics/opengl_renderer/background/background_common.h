@@ -61,7 +61,15 @@ class TimeOfDayCache {
   bool update(const math::Vector<s32, 4> itimes[4]);
 
  private:
+  // Changes that are too small to notice wait for some frames.
+#ifdef OG_GLES_SHADERS
+  static constexpr int MAX_SKIPPED_FRAMES = 8;
+#else
+  static constexpr int MAX_SKIPPED_FRAMES = 0;
+#endif
+
   bool m_valid = false;
+  int m_skipped_frames = 0;
   math::Vector<s32, 4> m_itimes[4];
 };
 

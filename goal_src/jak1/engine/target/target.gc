@@ -1865,8 +1865,12 @@
     (behavior ((arg0 float) (arg1 float))
       (ja-channel-push! 1 (seconds 0.04))
       (ja :group! eichar-wheel-flip-ja :num! min)
-      (let ((f30-0 1.0))
-        (until (or (ja-max? 0) (and (>= (ja-aframe-num 0) 4.0) (logtest? (-> self control status) (cshape-moving-flags onsurf))))
+      (let ((f30-0 1.0)
+            (last-aframe 0.0))
+        ;; og:preserve-this - Low FPS fix, check the animation frame that already moved us. After a long frame, the animation
+        ;; is past the start of the jump, but we are still on the ground.
+        (until (or (ja-max? 0) (and (>= last-aframe 4.0) (logtest? (-> self control status) (cshape-moving-flags onsurf))))
+          (set! last-aframe (ja-aframe-num 0))
           (when (and (>= (ja-aframe-num 0) 3.0) (not (-> self control danger-mode)))
             (set! (-> self event-hook) target-dangerous-event-handler)
             (target-start-attack)

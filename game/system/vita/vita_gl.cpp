@@ -53,6 +53,8 @@
 #undef glBindTexture
 #undef glDeleteTextures
 #undef glGetUniformLocation
+#undef glUniform1i
+#undef glUniform1f
 #undef glUseProgram
 #undef glBlendFuncSeparate
 
@@ -91,7 +93,7 @@ struct IndexList {
   }
 } g_indices;
 
-// The memory of a texture that changes every frame. The GPU may still read what the last frames use.
+// The memory of a texture that changes every frame. The GPU may still read the last ones.
 struct DynamicTexture {
   static constexpr int kNumBuffers = 4;
   std::array<void*, kNumBuffers> buffers = {};
@@ -528,6 +530,43 @@ GLint get_uniform_location(GLuint program, const char* name) {
     cached.location = glGetUniformLocation(program, name);
   }
   return cached.location;
+}
+
+/*!
+ * Returns false if the uniform already has this value. The renderers set the same values for every
+ * draw, and after each change vitaGL copies all uniforms of the shader for the next draw.
+ */
+static bool update_uniform(GLint location, u32 value) {
+  if (location == -1 || location == 0) {
+    return false;
+  }
+  struct CachedValue {
+    GLint location = 0;
+    u32 value = 0;
+  };
+  static std::array<CachedValue, 512> cache;
+  // locations are addresses
+  auto& cached = cache[((u32)location * 2654435761u) >> 23];
+  if (cached.location == location && cached.value == value) {
+    return false;
+  }
+  cached.location = location;
+  cached.value = value;
+  return true;
+}
+
+void uniform_1i(GLint location, GLint value) {
+  if (update_uniform(location, value)) {
+    glUniform1i(location, value);
+  }
+}
+
+void uniform_1f(GLint location, GLfloat value) {
+  u32 bits;
+  memcpy(&bits, &value, sizeof(bits));
+  if (update_uniform(location, bits)) {
+    glUniform1f(location, value);
+  }
 }
 
 void bind_texture(GLenum target, GLuint texture) {

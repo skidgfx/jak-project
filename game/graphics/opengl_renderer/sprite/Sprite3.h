@@ -9,6 +9,7 @@
 
 #include "game/graphics/opengl_renderer/BucketRenderer.h"
 #include "game/graphics/opengl_renderer/DirectRenderer.h"
+#include "game/graphics/opengl_renderer/RenderWorker.h"
 #include "game/graphics/opengl_renderer/background/background_common.h"
 #include "game/graphics/opengl_renderer/sprite/GlowRenderer.h"
 #include "game/graphics/opengl_renderer/sprite/sprite_common.h"
@@ -19,6 +20,17 @@ class Sprite3 : public BucketRenderer {
   void render(DmaFollower& dma, SharedRenderState* render_state, ScopedProfilerNode& prof) override;
   void draw_debug_window() override;
   static constexpr int SPRITES_PER_CHUNK = 48;
+
+#ifdef OG_GLES_SHADERS
+  /*!
+   * Make the vertices of this frame on the worker. dma is the start of the bucket. The camera in
+   * the render state can't change after this. Only for jak 1.
+   */
+  void start_jak1(const DmaFollower& dma,
+                  u32 next_bucket,
+                  SharedRenderState* render_state,
+                  RenderWorker& worker);
+#endif
 
  private:
   void render_jak1(DmaFollower& dma, SharedRenderState* render_state, ScopedProfilerNode& prof);
@@ -32,6 +44,7 @@ class Sprite3 : public BucketRenderer {
   void render_distorter(DmaFollower& dma,
                         SharedRenderState* render_state,
                         ScopedProfilerNode& prof);
+  void distort_draw_all(SharedRenderState* render_state, ScopedProfilerNode& prof);
   void distort_dma(GameVersion version, DmaFollower& dma, ScopedProfilerNode& prof);
   void distort_setup(ScopedProfilerNode& prof);
   void distort_setup_instanced(ScopedProfilerNode& prof);
@@ -190,8 +203,32 @@ class Sprite3 : public BucketRenderer {
   static_assert(sizeof(SpriteVertex3D) == 64);
 
   std::vector<SpriteVertex3D> m_vertices_3d;
+
 #ifdef OG_GLES_SHADERS
-  void transform_vertices();
+  // The CPU does the work of the vertex shader, see transform_sprite.
+  struct TransformedVertex {
+    math::Vector4f pos;        // GS coordinates
+    math::Vector4f tex_coord;  // s, t, use alpha of the texture, unused
+    math::Vector4f rgba;
+  };
+  static_assert(sizeof(TransformedVertex) == 48);
+  std::vector<TransformedVertex> m_transformed_vertices;
+
+  struct SpriteDraw {
+    u64 key;  // see Bucket
+    u32 first_index;
+    u32 index_count;
+    bool double_draw;
+  };
+  std::vector<SpriteDraw> m_draws;
+
+  RenderWorker* m_worker = nullptr;
+  RenderWorker::Job m_job;
+  DmaFollower m_job_end;
+
+  void transform_sprite(const SpriteVertex3D& in, TransformedVertex* out) const;
+  void make_draws_jak1(DmaFollower& dma, u32 next_bucket, SharedRenderState* render_state);
+  void draw_sprites(SharedRenderState* render_state, ScopedProfilerNode& prof);
 #endif
 
   struct {

@@ -98,9 +98,11 @@ void OceanTexture::draw_debug_window() {
 void OceanTexture::handle_ocean_texture_jak1(DmaFollower& dma,
                                              SharedRenderState* render_state,
                                              ScopedProfilerNode& prof) {
-  // if we're doing mipmaps, render to temp.
-  // otherwise, render directly to target.
-  FramebufferTexturePairContext ctxt(m_generate_mipmaps ? m_temp_texture : m_result_texture);
+  compute_jak1(dma, m_frame_data);
+  draw_jak1(m_frame_data, render_state, prof);
+}
+
+void OceanTexture::compute_jak1(DmaFollower& dma, FrameData& out) {
   // render to the first texture
   {
     // (set-display-gs-state arg0 ocean-tex-page-0 128 128 0 0)
@@ -140,9 +142,9 @@ void OceanTexture::handle_ocean_texture_jak1(DmaFollower& dma,
     ASSERT(data.size_bytes == sizeof(AdGifData) + 16);  // 16 for the giftag.
     ASSERT(data.vifcode0().kind == VifCode::Kind::NOP);
     ASSERT(data.vifcode1().kind == VifCode::Kind::DIRECT);
-    memcpy(&m_envmap_adgif, data.data + 16, sizeof(AdGifData));
+    memcpy(&out.envmap_adgif, data.data + 16, sizeof(AdGifData));
     // HACK
-    setup_renderer();
+    setup_renderer(out);
   }
 
   // vertices are uploaded double buffered
@@ -240,8 +242,15 @@ void OceanTexture::handle_ocean_texture_jak1(DmaFollower& dma,
     ASSERT(data.vifcode1().kind == VifCode::Kind::STMOD);  // not sure why...
     // this program does nothing.
   }
+}
 
-  flush(render_state, prof);
+void OceanTexture::draw_jak1(const FrameData& data,
+                             SharedRenderState* render_state,
+                             ScopedProfilerNode& prof) {
+  // if we're doing mipmaps, render to temp.
+  // otherwise, render directly to target.
+  FramebufferTexturePairContext ctxt(m_generate_mipmaps ? m_temp_texture : m_result_texture);
+  flush(data, render_state, prof);
   if (m_generate_mipmaps) {
     // if we did mipmaps, the above code rendered to temp, and now we need to generate mipmaps
     // in the real output
@@ -256,15 +265,19 @@ void OceanTexture::handle_ocean_texture_jak1(DmaFollower& dma,
   g_last_jak1_texture = m_tex0_gpu;
 }
 
-bool OceanTexture::skip_ocean_texture_jak1(DmaFollower& dma, SharedRenderState* render_state) {
-  if (g_last_jak1_frame != render_state->frame_idx) {
-    return false;
-  }
-  // same order as in handle_ocean_texture_jak1: setup, first vertices, loop, last vertices, end
+void OceanTexture::skip_data_jak1(DmaFollower& dma) {
+  // same order as in compute_jak1: setup, first vertices, loop, last vertices, end
   constexpr int NUM_TRANSFERS = 4 + 2 + 2 * NUM_FRAG_LOOPS + 3 + 1;
   for (int i = 0; i < NUM_TRANSFERS; i++) {
     dma.read_and_advance();
   }
+}
+
+bool OceanTexture::skip_ocean_texture_jak1(DmaFollower& dma, SharedRenderState* render_state) {
+  if (g_last_jak1_frame != render_state->frame_idx) {
+    return false;
+  }
+  skip_data_jak1(dma);
   // Textures of the levels can use the same VRAM, and were uploaded in the meantime.
   render_state->texture_pool->move_existing_to_vram(g_last_jak1_texture, OCEAN_TEX_TBP_JAK1);
   return true;
@@ -290,9 +303,9 @@ void OceanTexture::handle_ocean_texture_jak2(DmaFollower& dma,
     ASSERT(data.size_bytes == sizeof(AdGifData) + 16);  // 16 for the giftag.
     ASSERT(data.vifcode0().kind == VifCode::Kind::NOP);
     ASSERT(data.vifcode1().kind == VifCode::Kind::DIRECT);
-    memcpy(&m_envmap_adgif, data.data + 16, sizeof(AdGifData));
+    memcpy(&m_frame_data.envmap_adgif, data.data + 16, sizeof(AdGifData));
     // HACK
-    setup_renderer();
+    setup_renderer(m_frame_data);
   }
 
   // set up VIF
@@ -418,7 +431,7 @@ void OceanTexture::handle_ocean_texture_jak2(DmaFollower& dma,
     // this program does nothing.
   }
 
-  flush(render_state, prof);
+  flush(m_frame_data, render_state, prof);
   if (m_generate_mipmaps) {
     // if we did mipmaps, the above code rendered to temp, and now we need to generate mipmaps
     // in the real output

@@ -36,18 +36,10 @@ u32 process_sprite_chunk_header(DmaFollower& dma) {
   return header[0];
 }
 
-#ifdef __vita__
-constexpr int SPRITE_RENDERER_MAX_SPRITES = 1920;  // save memory. A full batch is drawn.
+#ifdef OG_GLES_SHADERS
+constexpr GLenum SPRITE_PRIMITIVE = GL_TRIANGLES;
 #else
 constexpr int SPRITE_RENDERER_MAX_SPRITES = 1920 * 12;
-#endif
-
-#ifdef OG_GLES_SHADERS
-// Separate triangles, so vita_gl.cpp has less to convert.
-constexpr GLenum SPRITE_PRIMITIVE = GL_TRIANGLES;
-constexpr int INDICES_PER_SPRITE = 6;
-#else
-// Strips of 4 vertices, and the primitive restart index.
 constexpr GLenum SPRITE_PRIMITIVE = GL_TRIANGLE_STRIP;
 constexpr int INDICES_PER_SPRITE = 5;
 #endif
@@ -71,6 +63,13 @@ void Sprite3::opengl_setup_normal() {
   glGenVertexArrays(1, &m_ogl.vao);
   glBindVertexArray(m_ogl.vao);
   glBindBuffer(GL_ARRAY_BUFFER, m_ogl.vertex_buffer);
+#ifdef OG_GLES_SHADERS
+  for (int i = 0; i < 3; i++) {
+    glEnableVertexAttribArray(i);
+    glVertexAttribPointer(i, 4, GL_FLOAT, GL_FALSE, sizeof(TransformedVertex),
+                          (void*)(i * sizeof(math::Vector4f)));
+  }
+#else
   auto verts = SPRITE_RENDERER_MAX_SPRITES * 4;
   auto bytes = verts * sizeof(SpriteVertex3D);
   glBufferData(GL_ARRAY_BUFFER, bytes, nullptr, GL_STREAM_DRAW);
@@ -121,17 +120,18 @@ void Sprite3::opengl_setup_normal() {
       sizeof(SpriteVertex3D),                //
       (void*)offsetof(SpriteVertex3D, info)  // offset in array (why is this a pointer...)
   );
+#endif
   glBindBuffer(GL_ARRAY_BUFFER, 0);
 
-  u32 idx_buffer_len = SPRITE_RENDERER_MAX_SPRITES * INDICES_PER_SPRITE;
   glGenBuffers(1, &m_ogl.index_buffer);
+#ifndef OG_GLES_SHADERS  // there, the buffers grow
+  u32 idx_buffer_len = SPRITE_RENDERER_MAX_SPRITES * INDICES_PER_SPRITE;
   glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, m_ogl.index_buffer);
   glBufferData(GL_ELEMENT_ARRAY_BUFFER, idx_buffer_len * sizeof(u32), nullptr, GL_STREAM_DRAW);
-
-  glBindVertexArray(0);
-
   m_vertices_3d.resize(verts);
   m_index_buffer_data.resize(idx_buffer_len);
+#endif
+  glBindVertexArray(0);
 
   m_default_mode.disable_depth_write();
   m_default_mode.set_depth_test(GsTest::ZTest::GEQUAL);
@@ -180,7 +180,9 @@ void Sprite3::handle_sprite_frame_setup(DmaFollower& dma,
   // next is the "frame data"
   switch (version) {
     case GameVersion::Jak1: {
+#ifndef OG_GLES_SHADERS
       render_state->shaders[ShaderId::SPRITE3].activate();
+#endif
       auto frame_data = dma.read_and_advance();
       ASSERT(frame_data.size_bytes == (int)sizeof(SpriteFrameDataJak1));  // very cool
       ASSERT(frame_data.vifcode0().kind == VifCode::Kind::STCYCL);
@@ -247,6 +249,7 @@ void Sprite3::render_3d(DmaFollower& dma) {
 void Sprite3::render_2d_group0(DmaFollower& dma,
                                SharedRenderState* render_state,
                                ScopedProfilerNode& prof) {
+#ifndef OG_GLES_SHADERS  // see transform_sprite
   // opengl sprite frame setup
   auto shid = render_state->shaders[ShaderId::SPRITE3].id();
   glUniform4fv(glGetUniformLocation(shid, "hvdf_offset"), 1, m_3d_matrix_data.hvdf_offset.data());
@@ -266,6 +269,7 @@ void Sprite3::render_2d_group0(DmaFollower& dma,
   glUniform4fv(glGetUniformLocation(shid, "st_array"), 4, m_frame_data.st_array[0].data());
   glUniform4fv(glGetUniformLocation(shid, "basis_x"), 1, m_frame_data.basis_x.data());
   glUniform4fv(glGetUniformLocation(shid, "basis_y"), 1, m_frame_data.basis_y.data());
+#endif
 
   u16 last_prog = -1;
 
@@ -360,6 +364,7 @@ void Sprite3::render_2d_group1(DmaFollower& dma,
   ASSERT(mat_upload.size_bytes == sizeof(m_hud_matrix_data));
   memcpy(&m_hud_matrix_data, mat_upload.data, sizeof(m_hud_matrix_data));
 
+#ifndef OG_GLES_SHADERS
   // opengl sprite frame setup
   glUniform4fv(
       glGetUniformLocation(render_state->shaders[ShaderId::SPRITE3].id(), "hud_hvdf_offset"), 1,
@@ -369,6 +374,7 @@ void Sprite3::render_2d_group1(DmaFollower& dma,
   glUniformMatrix4fv(
       glGetUniformLocation(render_state->shaders[ShaderId::SPRITE3].id(), "hud_matrix"), 1,
       GL_FALSE, m_hud_matrix_data.matrix.data());
+#endif
 
   // loop through chunks.
   while (looks_like_2d_chunk_start(dma)) {
@@ -541,6 +547,19 @@ void Sprite3::render_jak1(DmaFollower& dma,
     }
   }
 
+#ifdef OG_GLES_SHADERS
+  if (m_worker && m_worker->finish(m_job)) {
+    dma = m_job_end;
+  } else {
+    make_draws_jak1(dma, render_state->next_bucket, render_state);
+  }
+  distort_draw_all(render_state, prof);
+  draw_sprites(render_state, prof);
+
+  glEnable(GL_BLEND);
+  glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+  glBlendEquation(GL_FUNC_ADD);
+#else
   // First is the distorter
   {
     auto child = prof.make_scoped_child("distorter");
@@ -587,6 +606,7 @@ void Sprite3::render_jak1(DmaFollower& dma,
       // fmt::print(" vif1: {}\n", VifCode(data.vif1()).print());
     }
   }
+#endif
 }
 
 void Sprite3::draw_debug_window() {
@@ -615,11 +635,9 @@ void Sprite3::draw_debug_window() {
 /*!
  * Do what the vertex shader does in the version for PC. The shader for the PS Vita can't do this,
  * because its GPU has problems with arrays of uniforms which are read with an index from a vertex.
- * The first of the 4 vertices of a sprite has its data. This makes all of them: xyz_sx becomes the
- * position in GS coordinates, quat_sy the texture coordinates, and rgba the final color. The rest
- * isn't used.
+ * This makes the 4 vertices of a sprite.
  */
-void Sprite3::transform_vertices() {
+void Sprite3::transform_sprite(const SpriteVertex3D& in, TransformedVertex* out) const {
   using math::Vector4f;
   const auto& frame = m_frame_data;
   auto transform = [](const math::Matrix4f& mat, const Vector4f& p) {
@@ -631,102 +649,216 @@ void Sprite3::transform_vertices() {
     return result;
   };
 
-  for (u32 sprite = 0; sprite < m_sprite_idx; sprite++) {
-    auto* verts = &m_vertices_3d[sprite * 4];
-    const auto in = verts[0];
-    const int mode = in.info[3];
+  const int mode = in.info[3];
 
-    auto base =
-        transform(mode == ModeHUD ? m_hud_matrix_data.matrix : m_3d_matrix_data.camera, in.xyz_sx);
-    const float q = frame.pfog0 / base.w();
-    float scale_x = in.xyz_sx.w() * q;
-    float scale_y = in.quat_sy.w() * q;
+  auto base =
+      transform(mode == ModeHUD ? m_hud_matrix_data.matrix : m_3d_matrix_data.camera, in.xyz_sx);
+  const float q = frame.pfog0 / base.w();
+  float scale_x = in.xyz_sx.w() * q;
+  float scale_y = in.quat_sy.w() * q;
 
-    // fade out small sprites
-    const float fade = std::min(scale_y * scale_x * frame.inv_area, 1.f);
-    const Vector4f color(in.rgba.x() * 2, in.rgba.y() * 2, in.rgba.z() * 2, in.rgba.w() * fade * 4);
+  // fade out small sprites
+  const float fade = std::min(scale_y * scale_x * frame.inv_area, 1.f);
+  const Vector4f color(in.rgba.x() * 2, in.rgba.y() * 2, in.rgba.z() * 2, in.rgba.w() * fade * 4);
 
-    Vector4f axis_x, axis_y;
-    math::Vector3f rot[3];
-    if (mode == Mode3D) {
-      const float x = in.quat_sy.x(), y = in.quat_sy.y(), z = in.quat_sy.z();
-      const float w = std::sqrt(std::abs(1.f - (x * x + y * y + z * z)));
-      rot[0] = {1 - 2 * (y * y + z * z), 2 * (x * y + z * w), 2 * (x * z - y * w)};
-      rot[1] = {2 * (x * y - z * w), 1 - 2 * (x * x + z * z), 2 * (y * z + x * w)};
-      rot[2] = {2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y)};
+  Vector4f axis_x, axis_y;
+  math::Vector3f rot[3];
+  if (mode == Mode3D) {
+    const float x = in.quat_sy.x(), y = in.quat_sy.y(), z = in.quat_sy.z();
+    const float w = std::sqrt(std::abs(1.f - (x * x + y * y + z * z)));
+    rot[0] = {1 - 2 * (y * y + z * z), 2 * (x * y + z * w), 2 * (x * z - y * w)};
+    rot[1] = {2 * (x * y - z * w), 1 - 2 * (x * x + z * z), 2 * (y * z + x * w)};
+    rot[2] = {2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y)};
+  } else {
+    for (int i = 0; i < 3; i++) {
+      base[i] *= q;
+    }
+    if (mode == Mode2D) {
+      base += m_3d_matrix_data.hvdf_offset;
+      base.w() = std::max(base.w(), frame.fog_min);
+      scale_x = std::min(std::max(scale_x, frame.min_scale), frame.max_scale);
+      scale_y = std::min(std::max(scale_y, frame.min_scale), frame.max_scale);
     } else {
-      for (int i = 0; i < 3; i++) {
-        base[i] *= q;
-      }
-      if (mode == Mode2D) {
-        base += m_3d_matrix_data.hvdf_offset;
-        base.w() = std::max(base.w(), frame.fog_min);
-        scale_x = std::min(std::max(scale_x, frame.min_scale), frame.max_scale);
-        scale_y = std::min(std::max(scale_y, frame.min_scale), frame.max_scale);
+      // there is no max scale
+      const u32 id = in.flags_matrix[1];
+      if (id >= 1 && id <= 75) {
+        base += m_hud_matrix_data.user_hvdf[id - 1];
       } else {
-        // there is no max scale
-        const u32 id = in.flags_matrix[1];
-        if (id >= 1 && id <= 75) {
-          base += m_hud_matrix_data.user_hvdf[id - 1];
-        } else {
-          base += m_hud_matrix_data.hvdf_offset;
-        }
-        scale_x = std::max(scale_x, frame.min_scale);
-        scale_y = std::max(scale_y, frame.min_scale);
+        base += m_hud_matrix_data.hvdf_offset;
       }
-      const float angle = in.quat_sy.z() * frame.deg_to_rad;
-      const float s = std::sin(angle);
-      const float c = std::cos(angle);
-      axis_x = (frame.basis_x * c - frame.basis_y * s) * scale_x;
-      axis_y = (frame.basis_x * s + frame.basis_y * c) * scale_y;
+      scale_x = std::max(scale_x, frame.min_scale);
+      scale_y = std::max(scale_y, frame.min_scale);
     }
+    const float angle = in.quat_sy.z() * frame.deg_to_rad;
+    const float s = std::sin(angle);
+    const float c = std::cos(angle);
+    axis_x = (frame.basis_x * c - frame.basis_y * s) * scale_x;
+    axis_y = (frame.basis_x * s + frame.basis_y * c) * scale_y;
+  }
 
-    for (int i = 0; i < 4; i++) {
-      auto& vert = verts[i];
-      constexpr int CORNER_IDS[] = {0, 1, 3, 2};
-      const int corner_id = CORNER_IDS[i];
-      if (mode == Mode3D) {
-        const auto& corner = frame.xyz_array[corner_id];
-        const float along_x = corner.x() * in.xyz_sx.w();
-        const float along_z = corner.z() * in.quat_sy.w();
-        Vector4f pos;
-        for (int j = 0; j < 3; j++) {
-          pos[j] =
-              in.xyz_sx[j] + rot[0][j] * along_x + rot[1][j] * corner.y() + rot[2][j] * along_z;
-        }
-        auto out = transform(m_3d_matrix_data.camera, pos) * -1.f;
-        const float corner_q = frame.pfog0 / out.w();
-        for (int j = 0; j < 3; j++) {
-          out[j] = out[j] * corner_q + m_3d_matrix_data.hvdf_offset[j];
-        }
-        vert.xyz_sx = out;
-      } else {
-        const auto& corner = frame.xy_array[(corner_id + (in.flags_matrix[0] & 15)) & 7];
-        vert.xyz_sx = base + axis_x * corner.x() + axis_y * corner.y();
+  for (int i = 0; i < 4; i++) {
+    auto& vert = out[i];
+    constexpr int CORNER_IDS[] = {0, 1, 3, 2};
+    const int corner_id = CORNER_IDS[i];
+    if (mode == Mode3D) {
+      const auto& corner = frame.xyz_array[corner_id];
+      const float along_x = corner.x() * in.xyz_sx.w();
+      const float along_z = corner.z() * in.quat_sy.w();
+      Vector4f pos;
+      for (int j = 0; j < 3; j++) {
+        pos[j] = in.xyz_sx[j] + rot[0][j] * along_x + rot[1][j] * corner.y() + rot[2][j] * along_z;
       }
-      const auto& st = frame.st_array[corner_id];
-      vert.quat_sy = Vector4f(st.x(), st.y(), in.info[1], 0);
-      vert.rgba = color;
+      auto corner_pos = transform(m_3d_matrix_data.camera, pos) * -1.f;
+      const float corner_q = frame.pfog0 / corner_pos.w();
+      for (int j = 0; j < 3; j++) {
+        corner_pos[j] = corner_pos[j] * corner_q + m_3d_matrix_data.hvdf_offset[j];
+      }
+      vert.pos = corner_pos;
+    } else {
+      const auto& corner = frame.xy_array[(corner_id + (in.flags_matrix[0] & 15)) & 7];
+      vert.pos = base + axis_x * corner.x() + axis_y * corner.y();
     }
+    const auto& st = frame.st_array[corner_id];
+    vert.tex_coord = Vector4f(st.x(), st.y(), in.info[1], 0);
+    vert.rgba = color;
   }
 }
-#endif
 
+void Sprite3::start_jak1(const DmaFollower& dma,
+                         u32 next_bucket,
+                         SharedRenderState* render_state,
+                         RenderWorker& worker) {
+  // skip what render_jak1 does before it gets the draws
+  DmaFollower sprites = dma;
+  sprites.read_and_advance();
+  if (sprites.current_tag().kind == DmaTag::Kind::CALL) {
+    return;
+  }
+  while (sprites.current_tag().qwc != 7 && sprites.current_tag_offset() != next_bucket) {
+    sprites.read_and_advance();
+  }
+  if (sprites.current_tag_offset() == next_bucket) {
+    return;
+  }
+  m_worker = &worker;
+  worker.start(m_job, [this, sprites, next_bucket, render_state] {
+    OG_VITA_TIME("(sprite on worker)");
+    m_job_end = sprites;
+    make_draws_jak1(m_job_end, next_bucket, render_state);
+  });
+}
+
+/*!
+ * Make the vertices and draws for the whole bucket, after the data for the direct renderer. This
+ * doesn't use OpenGL, so it can run on any thread.
+ */
+void Sprite3::make_draws_jak1(DmaFollower& dma, u32 next_bucket, SharedRenderState* render_state) {
+  m_transformed_vertices.clear();
+  m_index_buffer_data.clear();
+  m_draws.clear();
+
+  // nothing is drawn here, but the functions need one
+  ProfilerNode node("sprite-draws");
+  ScopedProfilerNode prof(&node);
+
+  distort_dma(render_state->version, dma, prof);
+  handle_sprite_frame_setup(dma, render_state->version, render_state, prof);
+  render_3d(dma);
+  render_2d_group0(dma, render_state, prof);
+  flush_sprites(render_state, prof, false);
+  render_fake_shadow(dma);
+  render_2d_group1(dma, render_state, prof);
+  flush_sprites(render_state, prof, true);
+
+  while (dma.current_tag_offset() != next_bucket) {
+    dma.read_and_advance();
+  }
+}
+
+/*!
+ * Add the draws of the sprites since the last flush. draw_sprites will draw them.
+ */
+void Sprite3::flush_sprites(SharedRenderState* /*render_state*/,
+                            ScopedProfilerNode& /*prof*/,
+                            bool double_draw) {
+  for (const auto bucket : m_bucket_list) {
+    m_draws.push_back(
+        {bucket->key, (u32)m_index_buffer_data.size(), (u32)bucket->ids.size(), double_draw});
+    m_index_buffer_data.insert(m_index_buffer_data.end(), bucket->ids.begin(), bucket->ids.end());
+  }
+
+  m_sprite_buckets.clear();
+  m_bucket_list.clear();
+  m_last_bucket_key = UINT64_MAX;
+  m_last_bucket = nullptr;
+}
+
+void Sprite3::draw_sprites(SharedRenderState* render_state, ScopedProfilerNode& prof) {
+  OG_VITA_TIME("sprite draws");
+  if (m_draws.empty()) {
+    return;
+  }
+  const auto& shader = render_state->shaders[ShaderId::SPRITE3];
+  shader.activate();
+  const auto alpha_min = glGetUniformLocation(shader.id(), "alpha_min");
+  const auto alpha_max = glGetUniformLocation(shader.id(), "alpha_max");
+  glUniform1i(glGetUniformLocation(shader.id(), "tex_T0"), 0);
+
+  glBindVertexArray(m_ogl.vao);
+  glBindBuffer(GL_ARRAY_BUFFER, m_ogl.vertex_buffer);
+  glBufferData(GL_ARRAY_BUFFER, m_transformed_vertices.size() * sizeof(TransformedVertex),
+               m_transformed_vertices.data(), GL_STREAM_DRAW);
+  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, m_ogl.index_buffer);
+  glBufferData(GL_ELEMENT_ARRAY_BUFFER, m_index_buffer_data.size() * sizeof(u32),
+               m_index_buffer_data.data(), GL_STREAM_DRAW);
+
+  for (const auto& draw : m_draws) {
+    const u32 tbp = draw.key >> 32;
+    DrawMode mode;
+    mode.as_int() = draw.key & 0xffffffff;
+
+    auto tex = render_state->texture_pool->lookup(tbp);
+    if (!tex) {
+      lg::warn("Failed to find texture at {}, using random (sprite)", tbp);
+      tex = render_state->texture_pool->get_placeholder_texture();
+    }
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, *tex);
+
+    const auto settings = setup_opengl_from_draw_mode(mode, GL_TEXTURE0, false);
+    const auto draw_elements = [&](float min, float max) {
+      glUniform1f(alpha_min, min);
+      glUniform1f(alpha_max, max);
+      glDrawElements(SPRITE_PRIMITIVE, draw.index_count, GL_UNSIGNED_INT,
+                     (void*)(draw.first_index * sizeof(u32)));
+      prof.add_draw_call();
+      prof.add_tri(draw.index_count / 3);
+    };
+    draw_elements(draw.double_draw ? settings.aref_first : 0.016f, 10.f);
+
+    if (draw.double_draw) {
+      switch (settings.kind) {
+        case DoubleDrawKind::NONE:
+          break;
+        case DoubleDrawKind::AFAIL_NO_DEPTH_WRITE:
+          glDepthMask(GL_FALSE);
+          draw_elements(-10.f, settings.aref_second);
+          break;
+        default:
+          ASSERT(false);
+      }
+    }
+  }
+  glBindVertexArray(0);
+}
+#else
 void Sprite3::flush_sprites(SharedRenderState* render_state,
                             ScopedProfilerNode& prof,
                             bool double_draw) {
-  OG_VITA_TIME("sprite draws");
   glBindVertexArray(m_ogl.vao);
 
   glEnable(GL_PRIMITIVE_RESTART);
   glPrimitiveRestartIndex(UINT32_MAX);
-
-#ifdef OG_GLES_SHADERS
-  {
-    OG_VITA_TIME("sprite transform");
-    transform_vertices();
-  }
-#endif
 
   // upload vertex buffer
   glBindBuffer(GL_ARRAY_BUFFER, m_ogl.vertex_buffer);
@@ -808,6 +940,7 @@ void Sprite3::flush_sprites(SharedRenderState* render_state,
   m_sprite_idx = 0;
   glBindVertexArray(0);
 }
+#endif
 
 void Sprite3::handle_tex0(u64 val,
                           SharedRenderState* /*render_state*/,
@@ -930,12 +1063,13 @@ void Sprite3::do_block_common(SpriteMode mode,
                               u32 count,
                               SharedRenderState* render_state,
                               ScopedProfilerNode& prof) {
-  OG_VITA_TIME("sprite blocks");
   m_current_mode = m_default_mode;
   for (u32 sprite_idx = 0; sprite_idx < count; sprite_idx++) {
+#ifndef OG_GLES_SHADERS  // there, the buffers grow
     if (m_sprite_idx == SPRITE_RENDERER_MAX_SPRITES) {
       flush_sprites(render_state, prof, mode == ModeHUD);
     }
+#endif
 
     if (mode == Mode2D && render_state->has_pc_data && m_enable_culling) {
       // we can skip sprites that are out of view
@@ -983,12 +1117,13 @@ void Sprite3::do_block_common(SpriteMode mode,
         bucket = &it->second;
       }
     }
-    u32 start_vtx_id = m_sprite_idx * 4;
 #ifdef OG_GLES_SHADERS
+    const u32 start_vtx_id = m_transformed_vertices.size();
     for (u32 corner : {0, 1, 2, 2, 1, 3}) {
       bucket->ids.push_back(start_vtx_id + corner);
     }
 #else
+    u32 start_vtx_id = m_sprite_idx * 4;
     bucket->ids.push_back(start_vtx_id);
     bucket->ids.push_back(start_vtx_id + 1);
     bucket->ids.push_back(start_vtx_id + 2);
@@ -996,7 +1131,11 @@ void Sprite3::do_block_common(SpriteMode mode,
     bucket->ids.push_back(UINT32_MAX);
 #endif
 
+#ifdef OG_GLES_SHADERS
+    SpriteVertex3D vert1;
+#else
     auto& vert1 = m_vertices_3d.at(start_vtx_id + 0);
+#endif
 
     if (render_state->version == GameVersion::Jak3 || render_state->version == GameVersion::JakX) {
       auto flag = m_vec_data_2d[sprite_idx].flag();
@@ -1024,7 +1163,10 @@ void Sprite3::do_block_common(SpriteMode mode,
     vert1.info[2] = 0;
     vert1.info[3] = mode;
 
-#ifndef OG_GLES_SHADERS  // transform_vertices only needs the first one
+#ifdef OG_GLES_SHADERS
+    m_transformed_vertices.resize(start_vtx_id + 4);
+    transform_sprite(vert1, &m_transformed_vertices[start_vtx_id]);
+#else
     m_vertices_3d.at(start_vtx_id + 1) = vert1;
     m_vertices_3d.at(start_vtx_id + 2) = vert1;
     m_vertices_3d.at(start_vtx_id + 3) = vert1;
@@ -1032,7 +1174,6 @@ void Sprite3::do_block_common(SpriteMode mode,
     m_vertices_3d.at(start_vtx_id + 1).info[2] = 1;
     m_vertices_3d.at(start_vtx_id + 2).info[2] = 3;
     m_vertices_3d.at(start_vtx_id + 3).info[2] = 2;
-#endif
 
     // note that PC swaps the last two vertices
     if (render_state->version == GameVersion::Jak3) {
@@ -1063,5 +1204,6 @@ void Sprite3::do_block_common(SpriteMode mode,
     }
 
     ++m_sprite_idx;
+#endif
   }
 }
