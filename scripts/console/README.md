@@ -1,7 +1,7 @@
 # PlayStation homebrew builds (work in progress)
 
 The game runtime (`gk`) is built for a console and loads game data compiled from the player's disc.
-For Jak 1 the PS4 can make that data itself (below); otherwise extract and compile the game on a PC
+The PS4 can make that data itself (below); otherwise extract and compile the game on a PC
 as usual (`task extract`, then build the game in the REPL).
 
 Status: Jak 1 plays on the PS4 (see the top-level README.md). OpenGL comes from Mesa's zink
@@ -72,8 +72,8 @@ found.
 `gk` contains the decompiler and the GOAL compiler (`decompiler/extractor/extractor_steps.cpp`, the
 same steps as `extractor.exe`), and the PKG has the sources and assets they need in
 `build/<game>.tar.zst`, made by `scripts/console/make-build-data.sh` (needs the `zstd` command). The
-launcher offers to build the games it finds an archive for, which is only Jak 1 for now. Make the
-archive from the commit that `gk` was built from.
+launcher offers to build the games it finds an archive for. Make the archives from the commit that
+`gk` was built from.
 
 `game/system/ps4/ps4_game_builder.cpp` does the work on a thread of its own, in
 `/data/opengoal/<game>/build`, and moves the result to `/data/opengoal/<game>/data` when it is
@@ -81,11 +81,14 @@ complete, so a build that fails or is stopped leaves an installed game as it was
 `diag/build.log`. A failed assertion in the tools closes the app: `/data/opengoal/<game>/build-running`
 is still there then, and the launcher says so the next time.
 
-For Jak 1 the tools need about 2.3 GB of heap, with one level unpacked at a time, which is why
-`ps4_kit_configure_heap` allows more overflow heaps than the game alone needs. The example custom
-level (`test-zone`) is left out (`*jak1-example-level*`): it loads the whole disc again while the
-compiler is in memory, and the PS4 ran out there. `build.log` has the memory in use at each step. The app restarts
-itself before it starts a game that it has just built, to give the game a clean process.
+The PS4 leaves about 4.5 GB for this. With one level unpacked at a time, the tools need 1.3 GB of heap
+for Jak 1 and 2.3 GB for Jak II, which is why `ps4_kit_configure_heap` allows more overflow heaps than
+the game alone needs. When only the assets are wanted, the decompiler links each object file while it
+is read instead of keeping them all linked (`ObjectFileDB::LinkedDataUser`), which would take over
+5 GB for Jak II. The example custom level (`test-zone`) is left out (`*example-level*`), because it
+loads the whole disc again while the compiler is in memory. `build.log` has the memory in use at each
+step. The app restarts itself before it starts a game that it has just built, to give the game a clean
+process.
 
 The preview builds too, with the archives in `$OG_BUILD_DATA` (a folder).
 

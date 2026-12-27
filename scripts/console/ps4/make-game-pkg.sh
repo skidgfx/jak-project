@@ -4,7 +4,7 @@
 #   scripts/console/ps4/make-game-pkg.sh <build-dir> <icon0.png, 512x512> <version XX.YY> <out-dir>
 #
 # The icon isn't kept in the repository: pass your own. The PKG contains only the runtime
-# (eboot.bin and ps4-kit's system modules) and the files it builds Jak 1 with (sources and assets of
+# (eboot.bin and ps4-kit's system modules) and the files it builds the games with (sources and assets of
 # this repository), never game data: players build that from their disc.
 set -euo pipefail
 : "${PS4_KIT:?set PS4_KIT}"
@@ -16,5 +16,7 @@ cp "$BUILD/game/gk_eboot/eboot.bin" "$STAGE/"
 cp "$ICON" "$STAGE/sce_sys/icon0.png"
 cp "$OPENORBIS"/sce_module/*.prx "$STAGE/sce_module/" 2>/dev/null || true
 # from the commit that eboot.bin was built from: check it out first
-bash "$(dirname "$0")/../make-build-data.sh" jak1 "$STAGE/build/jak1.tar.zst"
+for game in jak1 jak2 jak3; do
+    bash "$(dirname "$0")/../make-build-data.sh" "$game" "$STAGE/build/$game.tar.zst"
+done
 bash "$PS4_KIT/scripts/make-pkg.sh" "$STAGE" OGPT00003 "Jak" "$VERSION" OGJAK1 "$OUT"

@@ -19,7 +19,7 @@ ExtractorErrorCode decompile(const fs::path& in_folder,
 using CompileProgress = std::function<void(int done, int total, const std::string& next)>;
 
 // Compiles the game into out/<game>/iso. Throws if a file can't be built. Without example_level, it
-// leaves out Jak 1's example custom level, which needs more memory than all the rest.
+// leaves out the example custom level, which needs more memory than all the rest.
 ExtractorErrorCode compile(const fs::path& iso_data_path,
                            const std::string& data_subfolder,
                            emitter::InstructionSet instr_set,

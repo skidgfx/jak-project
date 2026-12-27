@@ -271,8 +271,9 @@ void Ps4GameBuilder::build() {
   // The extractor's own file, a list with one entry: its steps read the version from there.
   file_util::write_text_file(disc / "buildinfo.json", nlohmann::json{build_info}.dump(2));
   fs::remove_all(project);
-  // Most of the disc's files are copied as they are, and unpacking the rest takes 0.7 GB.
-  const u64 needed = folder_size(disc) + 800'000'000;
+  // Most of the disc's files are copied as they are. Unpacking and compiling the rest takes up to
+  // half as much again (0.7 GB for Jak 1, 1.9 GB for Jak II).
+  const u64 needed = folder_size(disc) * 3 / 2 + 100'000'000;
   struct statvfs space;
   if (statvfs(m_root.c_str(), &space) == 0) {
     const u64 available = (u64)space.f_bavail * space.f_frsize;

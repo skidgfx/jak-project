@@ -44,17 +44,23 @@ game that isn't there explains the next steps, with a QR code to this page.
 
 ### 2. Make the game data
 
-#### Jak 1: on the PS4 itself (new, not tested much yet)
+#### On the PS4 itself (new)
 
-No PC is needed. Choose Jak and Daxter in the launcher, press Cross and follow the steps: put your
-disc in and copy it, then press Cross again to build the game. Leave the PS4 on and the launcher open
-until it says that the game is built. It needs about 4 GB of free space, of which the copy of the disc
-(`/data/opengoal/jak1/disc`) is 1.5 GB that you can delete afterwards.
+No PC is needed. Choose the game in the launcher, press Cross and follow the steps: put your disc in
+and copy it, then press Cross again to build the game. Leave the PS4 on and the launcher open until it
+says that the game is built. For Jak 1, copying takes about 4 minutes and building about 6. The other
+games are bigger and take longer.
+
+Jak 1 needs about 4 GB of free space, and Jak II and Jak 3 about 11 GB. You can delete the copy of the
+disc (`/data/opengoal/<game>/disc`) afterwards: it's 1.5 GB for Jak 1 and more than 4 GB for the others.
+
+Building Jak 1 has been tested on a PS4. Building Jak II has only been tested on a PC with a PS4's
+memory limits, and building Jak 3 hasn't been tested yet.
 
 If it fails, the launcher says why, and `/data/opengoal/diag/build.log` has the details. You can
 always use a PC instead.
 
-#### All three games: on a Windows PC
+#### On a Windows PC
 
 Download `jak-ps4-windows-tools.zip` from the same release and unzip it into a new folder.
 
@@ -69,7 +75,7 @@ steps:
 
 **No disc drive in your PC?** Put the disc in the PS4, choose the game in the launcher, press
 Triangle and copy the disc. In `opengoal-console-setup.exe`, choose **Copied on the PS4** in step 1.
-For Jak II and Jak 3 the PS4 only copies the disc: building them still needs the PC. When the game is installed, you
+When the game is installed, you
 can delete the copy (`/data/opengoal/<game>/disc`) to free the space.
 
 **By hand:** open PowerShell in that folder and run the extractor on your ISO:
@@ -89,7 +95,7 @@ folder by itself the first time it starts. Your saves stay where they are.
 
 The game data must be made with the tools from the same release as the PKG, not with a regular
 OpenGOAL PC release, because the PS4 build includes changes that are compiled into the data. When
-you update, make the data again and replace that game's `data/out` folder on the PS4. For Jak 1, the
+you update, make the data again and replace that game's `data/out` folder on the PS4. The
 launcher can do that from the copy of the disc: press Triangle on the game.
 
 ## Controls

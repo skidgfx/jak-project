@@ -116,15 +116,29 @@ int run_decompilation_process(decompiler::Config config,
   }
 
   // process files (required for all analysis)
-  db.process_link_data(config);
-  lg::info("[Mem] After link data: {} MB", get_peak_rss() / (1024 * 1024));
-  db.find_code(config);
-  db.process_labels();
+  // if only the assets are needed, the linked data of one file at a time is enough. Keeping all of
+  // it takes several GB for Jak II and Jak 3.
+  const bool only_assets = minimal_for_extractor && !config.decompile_code &&
+                           !config.disassemble_code && !config.disassemble_data &&
+                           !config.hexdump_code && !config.hexdump_data &&
+                           !config.process_art_groups && !config.write_scripts &&
+                           !config.generate_all_types && !config.dump_part_group_table;
+  if (only_assets) {
+    db.process_link_data_on_demand(config);
+  } else {
+    db.process_link_data(config);
+    lg::info("[Mem] After link data: {} MB", get_peak_rss() / (1024 * 1024));
+    db.find_code(config);
+    db.process_labels();
+  }
   lg::info("[Mem] After code: {} MB", get_peak_rss() / (1024 * 1024));
 
   // top level decompile (do this before printing asm so we get function names)
   if (config.find_functions) {
     db.ir2_top_level_pass(config);
+  }
+  if (only_assets) {
+    db.release_code();
   }
 
   // print disassembly

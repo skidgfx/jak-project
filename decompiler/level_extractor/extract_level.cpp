@@ -128,6 +128,7 @@ void extract_art_groups_from_level(const ObjectFileDB& db,
     for (const auto& file : files) {
       if (file.name.length() > 3 && !file.name.compare(file.name.length() - 3, 3, "-ag")) {
         const auto& ag_file = db.lookup_record(file);
+        ObjectFileDB::LinkedDataUser user(db, ag_file);
         extract_merc(ag_file, tex_db, db.dts, tex_remap, level_data, false, db.version(),
                      swapped_info);
         extract_joint_group(ag_file, db.dts, db.version(), art_group_data);
@@ -148,6 +149,7 @@ std::vector<level_tools::TextureRemap> extract_tex_remap(const ObjectFileDB& db,
 
   lg::info("Processing level {} ({})", dgo_name, level_name);
   const auto& bsp_file = db.lookup_record(*bsp_rec);
+  ObjectFileDB::LinkedDataUser user(db, bsp_file);
   bool ok = is_valid_bsp(bsp_file.linked_data);
   ASSERT(ok);
 
@@ -171,6 +173,7 @@ level_tools::BspHeader extract_bsp_from_level(const ObjectFileDB& db,
 
   lg::info("Processing {}...", dgo_name);
   const auto& bsp_file = db.lookup_record(*bsp_rec);
+  ObjectFileDB::LinkedDataUser user(db, bsp_file);
   bool ok = is_valid_bsp(bsp_file.linked_data);
   ASSERT(ok);
 

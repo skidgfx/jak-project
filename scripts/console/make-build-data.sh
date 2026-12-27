@@ -10,10 +10,12 @@
 set -euo pipefail
 GAME="$1"; OUT="$(realpath -m "$2")"
 cd "$(dirname "$0")/../.."
+# Jak II and Jak 3 use Jak 1's code for the parts that OpenGOAL adds
+SHARED=(); [ "$GAME" = jak1 ] || SHARED=(goal_src/jak1/pc)
 LIST="$(mktemp)"; TAR="$(mktemp)"
 trap 'rm -f "$LIST" "$TAR"' EXIT
 git ls-files \
-    goal_src/goal-lib.gc goal_src/goos-lib.gs goal_src/common "goal_src/$GAME" \
+    goal_src/goal-lib.gc goal_src/goos-lib.gs goal_src/common "goal_src/$GAME" "${SHARED[@]}" \
     "decompiler/config/$GAME" \
     "game/assets/$GAME" game/assets/fonts game/assets/sdl_controller_db.txt \
     game/graphics/opengl_renderer/shaders \

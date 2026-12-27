@@ -7,6 +7,8 @@
  * (there may be different object files with the same name sometimes)
  */
 
+#include <array>
+#include <mutex>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -49,6 +51,11 @@ struct ObjectFileData {
   std::string to_unique_name() const;
   std::string base_name_from_chunk;
   uint32_t reference_count = 0;  // number of times its used.
+
+  // linked_data takes several times the memory of data. When it's made on demand, it's empty unless
+  // a LinkedDataUser needs it.
+  bool link_on_demand = false;
+  int linked_data_users = 0;
 
   std::string full_output;
   std::string output_with_skips;
@@ -195,6 +202,12 @@ class ObjectFileDB {
   void process_link_data(const Config& config);
   void process_labels();
   void find_code(const Config& config);
+
+  // Does what process_link_data, find_code and process_labels do, but from then on only keeps the
+  // linked data of the files with code. Read the others' through a LinkedDataUser.
+  void process_link_data_on_demand(const Config& config);
+  // Stop keeping the linked data of the files with code as well.
+  void release_code();
   void find_and_write_scripts(const fs::path& output_dir);
   void extract_art_info();
   void dump_art_info(const fs::path& output_dir);
@@ -288,6 +301,20 @@ class ObjectFileDB {
   std::string process_all_spool_subtitles(const Config& cfg, const fs::path& image_out);
 
   const ObjectFileData& lookup_record(const ObjectFileRecord& rec) const;
+
+  // While one exists, the linked data of the object file is there, however the files were
+  // processed. Threads may use the same file at the same time.
+  class LinkedDataUser {
+   public:
+    LinkedDataUser(const ObjectFileDB& db, const ObjectFileData& obj);
+    ~LinkedDataUser();
+    LinkedDataUser(const LinkedDataUser&) = delete;
+    LinkedDataUser& operator=(const LinkedDataUser&) = delete;
+
+   private:
+    std::mutex& m_mutex;
+    ObjectFileData& m_obj;
+  };
   DecompilerTypeSystem dts;
 
   bool lookup_function_type(const FunctionName& name,
@@ -429,6 +456,8 @@ class ObjectFileDB {
 
  private:
   GameVersion m_version;
+  // one for several files: they are only held while a file is linked
+  mutable std::array<std::mutex, 64> m_link_mutexes;
 };
 
 std::string print_art_elt_for_dump(const std::string& group_name, const std::string& name, int idx);

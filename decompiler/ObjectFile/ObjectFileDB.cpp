@@ -583,6 +583,88 @@ void ObjectFileDB::process_link_data(const Config& config) {
   // printf("\n");
 }
 
+namespace {
+/*!
+ * Find the code of one object file, once it's linked.
+ */
+void find_code_in_object(ObjectFileData& obj, GameVersion version) {
+  obj.linked_data.find_code();
+  obj.linked_data.find_functions(version);
+  obj.linked_data.disassemble_functions();
+
+  if (version == GameVersion::Jak1 || obj.to_unique_name() != "effect-control-v0") {
+    obj.linked_data.process_fp_relative_links();
+  } else {
+    lg::warn("Skipping process_fp_relative_links in {}", obj.to_unique_name().c_str());
+  }
+
+  auto& obj_stats = obj.linked_data.stats;
+  if (obj_stats.code_bytes / 4 > obj_stats.decoded_ops) {
+    lg::warn("Failed to decode all in {} ({} / {})", obj.to_unique_name().c_str(),
+             obj_stats.decoded_ops, obj_stats.code_bytes / 4);
+  }
+}
+
+void release_linked_data(ObjectFileData& obj, GameVersion version) {
+  obj.linked_data = LinkedObjectFile(version);
+  obj.link_on_demand = true;
+}
+}  // namespace
+
+void ObjectFileDB::process_link_data_on_demand(const Config& config) {
+  lg::info("Processing Link Data and finding code...");
+  Timer timer;
+  int code_files = 0, data_files = 0;
+
+  for_each_obj([&](ObjectFileData& obj) {
+    obj.linked_data = to_linked_object_file(obj.data, obj.record.name, dts, config.game_version);
+    find_code_in_object(obj, config.game_version);
+    obj.linked_data.set_ordered_label_names();
+    if (obj.linked_data.has_any_functions()) {
+      code_files++;
+    } else {
+      data_files++;
+      release_linked_data(obj, config.game_version);
+    }
+  });
+
+  lg::info("Processed {} files with code and {} with data in {:.2f} ms", code_files, data_files,
+           timer.getMs());
+}
+
+void ObjectFileDB::release_code() {
+  for_each_obj([&](ObjectFileData& obj) {
+    if (!obj.link_on_demand) {
+      release_linked_data(obj, m_version);
+    }
+  });
+}
+
+ObjectFileDB::LinkedDataUser::LinkedDataUser(const ObjectFileDB& db, const ObjectFileData& obj)
+    : m_mutex(db.m_link_mutexes[obj.record.hash % db.m_link_mutexes.size()]),
+      // the linked data is only a cache of what's in the object file
+      m_obj(const_cast<ObjectFileData&>(obj)) {
+  std::lock_guard<std::mutex> lock(m_mutex);
+  if (m_obj.link_on_demand && m_obj.linked_data_users == 0) {
+    // the first time already added everything to the type system, which other threads may be
+    // reading
+    DecompilerTypeSystem unused_dts(db.version());
+    m_obj.linked_data =
+        to_linked_object_file(m_obj.data, m_obj.record.name, unused_dts, db.version());
+    find_code_in_object(m_obj, db.version());
+    m_obj.linked_data.set_ordered_label_names();
+  }
+  m_obj.linked_data_users++;
+}
+
+ObjectFileDB::LinkedDataUser::~LinkedDataUser() {
+  std::lock_guard<std::mutex> lock(m_mutex);
+  m_obj.linked_data_users--;
+  if (m_obj.link_on_demand && m_obj.linked_data_users == 0) {
+    m_obj.linked_data = LinkedObjectFile(m_obj.linked_data.version);
+  }
+}
+
 /*!
  * Process all of the labels generated from linking and give them reasonable names.
  */
@@ -688,22 +770,7 @@ void ObjectFileDB::find_code(const Config& config) {
   Timer timer;
 
   for_each_obj([&](ObjectFileData& obj) {
-    //      printf("fc %s\n", obj.record.to_unique_name().c_str());
-    obj.linked_data.find_code();
-    obj.linked_data.find_functions(config.game_version);
-    obj.linked_data.disassemble_functions();
-
-    if (config.game_version == GameVersion::Jak1 || obj.to_unique_name() != "effect-control-v0") {
-      obj.linked_data.process_fp_relative_links();
-    } else {
-      lg::warn("Skipping process_fp_relative_links in {}", obj.to_unique_name().c_str());
-    }
-
-    auto& obj_stats = obj.linked_data.stats;
-    if (obj_stats.code_bytes / 4 > obj_stats.decoded_ops) {
-      lg::warn("Failed to decode all in {} ({} / {})", obj.to_unique_name().c_str(),
-               obj_stats.decoded_ops, obj_stats.code_bytes / 4);
-    }
+    find_code_in_object(obj, config.game_version);
     combined_stats.add(obj.linked_data.stats);
   });
 
@@ -781,15 +848,18 @@ std::string ObjectFileDB::process_tpages(TextureDB& tex_db,
   std::string result;
   for_each_obj([&](ObjectFileData& data) {
     if (data.name_in_dgo.substr(0, tpage_string.length()) == tpage_string) {
+      LinkedDataUser user(*this, data);
       auto statistics =
           process_tpage(data, tex_db, output_path, cfg.animated_textures, cfg.save_texture_pngs);
       total += statistics.total_textures;
       success += statistics.successful_textures;
       total_px += statistics.num_px;
     } else if (data.name_in_dgo == "dir-tpages") {
+      LinkedDataUser user(*this, data);
       result = process_dir_tpages(data).to_source();
       tpage_dir_count++;
     } else if (m_version == GameVersion::JakX && data.record.name.ends_with("-ag")) {
+      LinkedDataUser user(*this, data);
       auto statistics = process_embedded_tpages(data, tex_db, output_path, cfg.animated_textures,
                                                 cfg.save_texture_pngs);
       total += statistics.total_textures;
@@ -843,6 +913,7 @@ std::string ObjectFileDB::process_all_spool_subtitles(const Config& cfg,
     std::unordered_map<std::string, std::vector<SpoolSubtitleRange>> all_subs;
 
     for_each_obj_in_dgo("ALLSPOOL", [&](ObjectFileData& data) {
+      LinkedDataUser user(*this, data);
       int this_string_count = 0;
       int this_image_count = 0;
       obj_count++;
@@ -895,6 +966,7 @@ std::string ObjectFileDB::process_game_text_files(const Config& cfg, std::string
 
     for_each_obj([&](ObjectFileData& data) {
       if (data.name_in_dgo.ends_with(text_string)) {
+        LinkedDataUser user(*this, data);
         file_count++;
         auto statistics = process_game_text(data, cfg.text_version);
         group_name = statistics.group_name;
@@ -929,6 +1001,7 @@ std::string ObjectFileDB::process_game_count_file() {
     if (data.name_in_dgo == "game-cnt") {
       ASSERT(!found);
       found = true;
+      LinkedDataUser user(*this, data);
       result = write_game_count(process_game_count(data));
     }
   });
